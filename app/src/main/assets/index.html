@@ -6,159 +6,301 @@
 <title>QZKING - 枪战王者</title>
 
 <style>
-*{box-sizing:border-box}
-body{
- margin:0;
- overflow:hidden;
- background:#080d18;
- color:white;
- font-family:Arial,sans-serif;
- touch-action:none;
+*{
+    box-sizing:border-box;
+    -webkit-tap-highlight-color:transparent;
 }
-canvas{
- width:100vw;
- height:100vh;
- display:block;
+
+html,body{
+    margin:0;
+    width:100%;
+    height:100%;
+    overflow:hidden;
+    background:#080d18;
+    color:white;
+    font-family:Arial,"Microsoft YaHei",sans-serif;
+    touch-action:none;
 }
-#menu{
- position:fixed;
- inset:0;
- background:linear-gradient(145deg,#081426,#173b5d);
- display:flex;
- align-items:center;
- justify-content:center;
- z-index:5;
-}
-.card{
- width:90%;
- max-width:480px;
- padding:25px;
- background:#10243a;
- border:1px solid #4387b8;
- border-radius:20px;
- text-align:center;
-}
-h1{
- font-size:42px;
- color:#8ce4ff;
- margin:10px;
-}
+
 button{
- border:1px solid #69bce9;
- background:#173d60;
- color:white;
- padding:13px;
- border-radius:10px;
- font-size:15px;
- margin:4px;
+    color:white;
+    background:#173d60;
+    border:1px solid #69bce9;
+    border-radius:9px;
+    padding:10px;
+    font-size:14px;
+    cursor:pointer;
 }
+
 button.active{
- background:#087eae;
- border-color:white;
+    background:#087eae;
+    border-color:#fff;
 }
-button:disabled{opacity:.3}
-#start{
- width:100%;
- background:#087eae;
- font-size:20px;
- margin-top:20px;
+
+button:disabled{
+    opacity:.35;
 }
+
+canvas{
+    position:absolute;
+    inset:0;
+    width:100%;
+    height:100%;
+}
+
+/* 游戏大厅 */
+
+#menu{
+    position:fixed;
+    inset:0;
+    z-index:5;
+    display:flex;
+    justify-content:center;
+    align-items:flex-start;
+    overflow-y:auto;
+    overflow-x:hidden;
+    padding:10px;
+    background:radial-gradient(
+        circle at center,
+        #193b5b,
+        #07111f 80%
+    );
+    touch-action:pan-y;
+}
+
+.card{
+    width:100%;
+    max-width:650px;
+    margin:auto;
+    padding:15px;
+    background:#10243a;
+    border:1px solid #4387b8;
+    border-radius:16px;
+    text-align:center;
+}
+
+h1{
+    font-size:34px;
+    color:#8ce4ff;
+    letter-spacing:4px;
+    margin:5px;
+}
+
+.subtitle{
+    color:#9edcff;
+    font-size:13px;
+}
+
+.title{
+    margin:13px 0 7px;
+    font-size:15px;
+    color:#b9d9f4;
+}
+
+.mode-list{
+    display:flex;
+    justify-content:center;
+    gap:8px;
+}
+
+.mode{
+    flex:1;
+    min-width:0;
+    padding:10px 3px;
+    line-height:1.5;
+}
+
 .ranklist{
- display:grid;
- grid-template-columns:repeat(4,1fr);
- gap:5px;
+    display:grid;
+    grid-template-columns:repeat(7,1fr);
+    gap:5px;
 }
+
+.ranklist button{
+    padding:10px 2px;
+    font-size:13px;
+}
+
+#hint{
+    font-size:12px;
+    color:#9fc9e8;
+    margin:10px 0;
+}
+
+#start{
+    width:100%;
+    padding:13px;
+    font-size:19px;
+    font-weight:bold;
+    background:linear-gradient(90deg,#087eae,#2767a9);
+}
+
+.small{
+    color:#8ba8c5;
+    font-size:11px;
+    line-height:1.5;
+}
+
+/* 游戏界面 */
+
+#gameUI{
+    display:none;
+    position:fixed;
+    inset:0;
+    z-index:2;
+    pointer-events:none;
+}
+
 #hud{
- position:fixed;
- top:12px;
- left:12px;
- right:12px;
- display:none;
- justify-content:space-between;
- font-weight:bold;
- text-shadow:0 2px 4px black;
- pointer-events:none;
+    position:absolute;
+    top:10px;
+    left:12px;
+    right:12px;
+    display:flex;
+    justify-content:space-between;
+    gap:8px;
+    flex-wrap:wrap;
+    font-size:13px;
+    font-weight:bold;
+    text-shadow:0 2px 5px black;
 }
+
 #cross{
- position:fixed;
- top:50%;
- left:50%;
- transform:translate(-50%,-50%);
- font-size:30px;
- pointer-events:none;
+    position:absolute;
+    left:50%;
+    top:50%;
+    transform:translate(-50%,-50%);
+    font-size:30px;
+    color:white;
 }
-#controls{
- display:none;
- position:fixed;
- inset:0;
- pointer-events:none;
-}
-#stick{
- position:absolute;
- left:25px;
- bottom:30px;
- width:125px;
- height:125px;
- border:2px solid #b5ddff88;
- background:#9bcfff22;
- border-radius:50%;
- pointer-events:auto;
- touch-action:none;
-}
-#knob{
- position:absolute;
- left:39px;
- top:39px;
- width:45px;
- height:45px;
- border-radius:50%;
- background:#b9e5ffcc;
-}
-#buttons{
- position:absolute;
- right:15px;
- bottom:25px;
- display:flex;
- flex-direction:column;
- pointer-events:auto;
-}
-#buttons button{
- width:85px;
- margin:5px;
- background:#173d60dd;
-}
-#fire{
- background:#b43d35!important;
- height:60px;
- font-weight:bold;
-}
-#aim{
- position:absolute;
- left:38%;
- right:110px;
- top:25%;
- bottom:0;
- pointer-events:auto;
- touch-action:none;
-}
+
 #pause{
- position:fixed;
- right:12px;
- top:65px;
- display:none;
+    position:absolute;
+    top:45px;
+    right:12px;
+    pointer-events:auto;
 }
+
+#controls{
+    position:absolute;
+    inset:0;
+    pointer-events:none;
+}
+
+#stick{
+    position:absolute;
+    left:20px;
+    bottom:20px;
+    width:125px;
+    height:125px;
+    border-radius:50%;
+    background:#9bcfff22;
+    border:2px solid #b5ddff88;
+    pointer-events:auto;
+    touch-action:none;
+}
+
+#knob{
+    position:absolute;
+    left:39px;
+    top:39px;
+    width:45px;
+    height:45px;
+    border-radius:50%;
+    background:#b9e5ffcc;
+}
+
+#aim{
+    position:absolute;
+    left:35%;
+    right:115px;
+    top:25%;
+    bottom:0;
+    pointer-events:auto;
+    touch-action:none;
+}
+
+#buttons{
+    position:absolute;
+    right:12px;
+    bottom:20px;
+    display:flex;
+    flex-direction:column;
+    gap:7px;
+    pointer-events:auto;
+}
+
+#buttons button{
+    width:78px;
+    min-height:40px;
+}
+
+#fire{
+    height:60px;
+    background:#b43d35;
+    font-weight:bold;
+}
+
+/* 结算界面 */
+
 #result{
- display:none;
- position:fixed;
- inset:0;
- z-index:6;
- background:#07111fee;
- align-items:center;
- justify-content:center;
- text-align:center;
+    display:none;
+    position:fixed;
+    inset:0;
+    z-index:8;
+    align-items:center;
+    justify-content:center;
+    background:#07111fee;
+    padding:15px;
 }
-#result .card{width:85%}
-.small{font-size:12px;color:#9dbbd7;line-height:1.7}
+
+#result .card{
+    max-width:400px;
+}
+
+#result h1{
+    color:#ffe29c;
+}
+
+@media(orientation:landscape){
+
+    #menu{
+        padding:5px;
+    }
+
+    .card{
+        max-width:680px;
+        padding:8px 16px;
+    }
+
+    h1{
+        font-size:27px;
+    }
+
+    .title{
+        margin:8px 0 5px;
+    }
+
+    .mode{
+        padding:7px 3px;
+    }
+
+    .ranklist button{
+        padding:8px 2px;
+    }
+
+    #hint{
+        margin:6px 0;
+    }
+
+    #start{
+        padding:9px;
+    }
+
+    .small{
+        margin:5px;
+    }
+}
 </style>
 </head>
 
@@ -166,102 +308,134 @@ button:disabled{opacity:.3}
 
 <canvas id="game"></canvas>
 
+<!-- 游戏大厅 -->
+
 <div id="menu">
- <div class="card">
-  <h1>QZKING</h1>
-  <p style="color:#9edcff">枪战王者 · 单机竞技</p>
 
-  <p>选择竞技模式</p>
+<div class="card">
 
-  <div>
-   <button class="mode active" data-mode="0">
-    普通竞技<br>青铜—黄金
-   </button>
+<h1>QZKING</h1>
 
-   <button class="mode" data-mode="1">
-    中级竞技<br>黄金—钻石
-   </button>
-
-   <button class="mode" data-mode="2">
-    高级竞技<br>钻石—王者
-   </button>
-  </div>
-
-  <p>选择当前段位</p>
-
-  <div class="ranklist" id="ranklist"></div>
-
-  <p id="hint" class="small"></p>
-
-  <button id="start">进入战场</button>
-
-  <p class="small">
-   第一人称射击 · AI敌人 · 积分晋级<br>
-   本地单机测试版本
-  </p>
- </div>
+<div class="subtitle">
+枪战王者 · 第一人称竞技
 </div>
 
+<div class="title">选择竞技模式</div>
+
+<div class="mode-list">
+
+<button class="mode active" data-mode="0">
+普通竞技<br>青铜—黄金
+</button>
+
+<button class="mode" data-mode="1">
+中级竞技<br>黄金—钻石
+</button>
+
+<button class="mode" data-mode="2">
+高级竞技<br>钻石—王者
+</button>
+
+</div>
+
+<div class="title">选择当前段位</div>
+
+<div class="ranklist" id="ranklist"></div>
+
+<div id="hint"></div>
+
+<button id="start">进入战场</button>
+
+<p class="small">
+单机训练模式 · AI敌人 · 段位积分系统
+</p>
+
+</div>
+</div>
+
+<!-- 游戏界面 -->
+
+<div id="gameUI">
+
 <div id="hud">
- <span id="hp">生命：100</span>
- <span id="ammo">弹药：30/90</span>
- <span id="kills">击败：0</span>
- <span id="score">积分：0</span>
- <span id="rank">青铜</span>
+<span id="hp">生命：100</span>
+<span id="ammo">弹药：30/90</span>
+<span id="kills">击败：0</span>
+<span id="score">积分：0</span>
+<span id="rank">青铜</span>
 </div>
 
 <div id="cross">+</div>
 
+<button id="pause">暂停</button>
+
 <div id="controls">
 
- <div id="stick">
-  <div id="knob"></div>
- </div>
+<div id="stick">
+<div id="knob"></div>
+</div>
 
- <div id="aim"></div>
+<div id="aim"></div>
 
- <div id="buttons">
-  <button id="fire">射击</button>
-  <button id="reload">换弹</button>
-  <button id="sprint">冲刺</button>
- </div>
+<div id="buttons">
+<button id="fire">射击</button>
+<button id="reload">换弹</button>
+<button id="sprint">冲刺</button>
+</div>
+
+</div>
+</div>
+
+<!-- 结算 -->
+
+<div id="result">
+
+<div class="card">
+
+<h1 id="resultTitle">任务结束</h1>
+
+<p id="resultInfo"></p>
+
+<button onclick="backMenu()">返回大厅</button>
+
+<button onclick="startGame()">重新开始</button>
 
 </div>
 
-<button id="pause">暂停</button>
-
-<div id="result">
- <div class="card">
-  <h1 id="resultTitle">战斗结束</h1>
-  <p id="resultInfo"></p>
-  <button onclick="backMenu()">返回大厅</button>
-  <button onclick="startGame()">再来一局</button>
- </div>
 </div>
 
 <script>
 
+/* =====================
+   基础数据
+===================== */
+
 const ranks=[
- "青铜","白银","黄金",
- "白金","钻石","星射","王者"
+"青铜","白银","黄金",
+"白金","钻石","星射","王者"
 ];
 
 const ranges=[
- [0,2],[2,4],[4,6]
+[0,2],
+[2,4],
+[4,6]
 ];
 
-let rank=0;
+let rank=Number(localStorage.getItem("qz_rank")||0);
 let mode=0;
+
 let running=false;
+
 let player={};
 let enemies=[];
+
 let last=0;
 let spawn=0;
-let move={x:0,y:0};
-let sprint=false;
-let aimX=0;
 let reloading=0;
 let flash=0;
+
+let move={x:0,y:0};
+let sprint=false;
 
 const canvas=document.getElementById("game");
 const ctx=canvas.getContext("2d");
@@ -270,435 +444,589 @@ let W=innerWidth;
 let H=innerHeight;
 
 function resize(){
- W=innerWidth;
- H=innerHeight;
- canvas.width=W*devicePixelRatio;
- canvas.height=H*devicePixelRatio;
- ctx.setTransform(
-  devicePixelRatio,0,0,
-  devicePixelRatio,0,0
- );
+
+W=innerWidth;
+H=innerHeight;
+
+canvas.width=W*devicePixelRatio;
+canvas.height=H*devicePixelRatio;
+
+ctx.setTransform(
+devicePixelRatio,0,0,
+devicePixelRatio,0,0
+);
+
 }
 
 window.addEventListener("resize",resize);
 resize();
 
-rank=Number(localStorage.getItem("qz_rank")||0);
+
+/* =====================
+   段位系统
+===================== */
 
 const ranklist=document.getElementById("ranklist");
 
-ranks.forEach((r,i)=>{
- let b=document.createElement("button");
- b.textContent=r;
- b.onclick=()=>{
-  rank=i;
-  updateMenu();
- };
- ranklist.appendChild(b);
+ranks.forEach((name,i)=>{
+
+let b=document.createElement("button");
+
+b.textContent=name;
+
+b.onclick=()=>{
+
+rank=i;
+
+localStorage.setItem("qz_rank",rank);
+
+updateMenu();
+
+};
+
+ranklist.appendChild(b);
+
 });
 
+
 document.querySelectorAll(".mode").forEach(b=>{
- b.onclick=()=>{
-  mode=Number(b.dataset.mode);
-  document.querySelectorAll(".mode")
-   .forEach(x=>x.classList.remove("active"));
-  b.classList.add("active");
-  updateMenu();
- };
+
+b.onclick=()=>{
+
+mode=Number(b.dataset.mode);
+
+document.querySelectorAll(".mode")
+.forEach(x=>x.classList.remove("active"));
+
+b.classList.add("active");
+
+updateMenu();
+
+};
+
 });
+
 
 function updateMenu(){
 
- [...ranklist.children].forEach((b,i)=>{
-  b.classList.toggle("active",i===rank);
- });
+[...ranklist.children].forEach((b,i)=>{
 
- let [lo,hi]=ranges[mode];
+b.classList.toggle("active",i===rank);
 
- let allowed=rank>=lo&&rank<=hi;
+});
 
- document.getElementById("hint").textContent=
-  ranks[lo]+"—"+ranks[hi]+"段位可以进入"+
-  (allowed?"，符合条件":"，当前段位不符合");
+let [lo,hi]=ranges[mode];
 
- document.getElementById("start").disabled=!allowed;
+let allowed=rank>=lo&&rank<=hi;
+
+document.getElementById("hint").textContent=
+"准入段位："+ranks[lo]+"—"+ranks[hi]+
+(allowed?"，可以进入":"，当前段位不符合要求");
+
+document.getElementById("start").disabled=!allowed;
+
 }
 
 updateMenu();
 
+
+/* =====================
+   开始游戏
+===================== */
+
 function startGame(){
 
- if(rank<ranges[mode][0]||
- rank>ranges[mode][1])return;
+if(rank<ranges[mode][0]||
+rank>ranges[mode][1])return;
 
- player={
-  x:0,y:0,a:0,
-  hp:100,
-  ammo:30,
-  reserve:90,
-  kills:0,
-  score:0
- };
+player={
+x:0,
+y:0,
+a:0,
+hp:100,
+ammo:30,
+reserve:90,
+kills:0,
+score:0
+};
 
- enemies=[];
- spawn=0;
- reloading=0;
- sprint=false;
- move={x:0,y:0};
+enemies=[];
 
- running=true;
- last=performance.now();
+spawn=0;
+reloading=0;
+flash=0;
+sprint=false;
+move={x:0,y:0};
 
- document.getElementById("menu").style.display="none";
- document.getElementById("result").style.display="none";
- document.getElementById("hud").style.display="flex";
- document.getElementById("controls").style.display="block";
- document.getElementById("pause").style.display="block";
+running=true;
+last=performance.now();
 
- updateHUD();
- requestAnimationFrame(loop);
+document.getElementById("menu").style.display="none";
+document.getElementById("result").style.display="none";
+document.getElementById("gameUI").style.display="block";
+
+updateHUD();
+
+requestAnimationFrame(loop);
+
 }
 
 document.getElementById("start").onclick=startGame;
 
+
+/* =====================
+   HUD
+===================== */
+
 function updateHUD(){
 
- document.getElementById("hp").textContent=
- "生命："+player.hp;
+document.getElementById("hp").textContent=
+"生命："+player.hp;
 
- document.getElementById("ammo").textContent=
- "弹药："+player.ammo+"/"+player.reserve;
+document.getElementById("ammo").textContent=
+"弹药："+player.ammo+"/"+player.reserve;
 
- document.getElementById("kills").textContent=
- "击败："+player.kills;
+document.getElementById("kills").textContent=
+"击败："+player.kills;
 
- document.getElementById("score").textContent=
- "积分："+player.score;
+document.getElementById("score").textContent=
+"积分："+player.score;
 
- document.getElementById("rank").textContent=
- ranks[rank];
+document.getElementById("rank").textContent=
+ranks[rank];
+
 }
+
+
+/* =====================
+   敌人生成
+===================== */
 
 function spawnEnemy(){
 
- let side=Math.random()<.5?-1:1;
+let side=Math.random()<0.5?-1:1;
 
- enemies.push({
-  x:side*(5+Math.random()*7),
-  y:18+Math.random()*30,
-  hp:1,
-  attack:1.5
- });
+enemies.push({
+
+x:side*(5+Math.random()*7),
+y:18+Math.random()*30,
+hp:1,
+attack:1.5
+
+});
+
 }
+
+
+/* =====================
+   射击系统
+===================== */
 
 function shoot(){
 
- if(!running||reloading>0)return;
+if(!running||reloading>0)return;
 
- if(player.ammo<=0){
-  reloadGun();
-  return;
- }
+if(player.ammo<=0){
 
- player.ammo--;
- flash=.12;
+reloadGun();
+return;
 
- let target=null;
- let best=999;
-
- enemies.forEach(e=>{
-
-  let dx=e.x-player.x;
-  let dy=e.y-player.y;
-  let d=Math.hypot(dx,dy);
-
-  let a=Math.atan2(dx,dy)-player.a;
-
-  a=Math.atan2(Math.sin(a),Math.cos(a));
-
-  if(Math.abs(a)<.14&&d<best){
-   target=e;
-   best=d;
-  }
- });
-
- if(target){
-
-  enemies.splice(enemies.indexOf(target),1);
-
-  player.kills++;
-  player.score+=100;
-
-  let newRank=Math.min(
-   6,Math.floor(player.score/500)
-  );
-
-  if(newRank>rank){
-   rank=newRank;
-   localStorage.setItem("qz_rank",rank);
-  }
- }
-
- updateHUD();
 }
 
-function reloadGun(){
+player.ammo--;
 
- if(reloading>0||
- player.ammo>=30||
- player.reserve<=0)return;
+flash=.12;
 
- reloading=1.2;
+let target=null;
+let best=999;
+
+enemies.forEach(e=>{
+
+let dx=e.x-player.x;
+let dy=e.y-player.y;
+
+let d=Math.hypot(dx,dy);
+
+let a=Math.atan2(dx,dy)-player.a;
+
+a=Math.atan2(Math.sin(a),Math.cos(a));
+
+if(Math.abs(a)<0.14&&d<best){
+
+target=e;
+best=d;
+
+}
+
+});
+
+if(target){
+
+enemies.splice(enemies.indexOf(target),1);
+
+player.kills++;
+player.score+=100;
+
+let newRank=Math.min(
+6,Math.floor(player.score/500)
+);
+
+if(newRank>rank){
+
+rank=newRank;
+
+localStorage.setItem("qz_rank",rank);
+
+}
+
+}
+
+updateHUD();
+
 }
 
 document.getElementById("fire").onclick=shoot;
 
+
+/* =====================
+   换弹
+===================== */
+
+function reloadGun(){
+
+if(reloading>0||
+player.ammo>=30||
+player.reserve<=0)return;
+
+reloading=1.2;
+
+}
+
 document.getElementById("reload").onclick=reloadGun;
 
+
+/* =====================
+   冲刺
+===================== */
+
 document.getElementById("sprint").onclick=()=>{
- sprint=!sprint;
+
+sprint=!sprint;
+
 };
 
+
+/* =====================
+   暂停
+===================== */
+
 document.getElementById("pause").onclick=()=>{
- running=false;
- document.getElementById("menu").style.display="flex";
- document.getElementById("controls").style.display="none";
- document.getElementById("hud").style.display="none";
- document.getElementById("pause").style.display="none";
+
+running=false;
+
+move={x:0,y:0};
+
+document.getElementById("gameUI").style.display="none";
+document.getElementById("menu").style.display="flex";
+
+updateMenu();
+
 };
+
+
+/* =====================
+   游戏结束
+===================== */
 
 function finish(){
 
- running=false;
+running=false;
 
- document.getElementById("controls").style.display="none";
- document.getElementById("hud").style.display="none";
- document.getElementById("pause").style.display="none";
+document.getElementById("gameUI").style.display="none";
 
- document.getElementById("resultTitle").textContent="任务失败";
+document.getElementById("resultTitle").textContent="任务失败";
 
- document.getElementById("resultInfo").innerHTML=
- "击败敌人："+player.kills+
- "<br>获得积分："+player.score+
- "<br>当前段位："+ranks[rank];
+document.getElementById("resultInfo").innerHTML=
+"击败敌人："+player.kills+
+"<br>获得积分："+player.score+
+"<br>当前段位："+ranks[rank];
 
- document.getElementById("result").style.display="flex";
+document.getElementById("result").style.display="flex";
+
 }
 
 function backMenu(){
 
- document.getElementById("result").style.display="none";
- document.getElementById("menu").style.display="flex";
- updateMenu();
+document.getElementById("result").style.display="none";
+document.getElementById("menu").style.display="flex";
+
+updateMenu();
+
 }
+
+
+/* =====================
+   游戏画面
+===================== */
 
 function drawScene(){
 
- let sky=ctx.createLinearGradient(0,0,0,H*.5);
+let sky=ctx.createLinearGradient(0,0,0,H*.5);
 
- sky.addColorStop(0,"#14263c");
- sky.addColorStop(1,"#7793a8");
+sky.addColorStop(0,"#14263c");
+sky.addColorStop(1,"#7793a8");
 
- ctx.fillStyle=sky;
- ctx.fillRect(0,0,W,H*.5);
+ctx.fillStyle=sky;
+ctx.fillRect(0,0,W,H*.5);
 
- let floor=ctx.createLinearGradient(0,H*.5,0,H);
+let floor=ctx.createLinearGradient(0,H*.5,0,H);
 
- floor.addColorStop(0,"#344958");
- floor.addColorStop(1,"#101923");
+floor.addColorStop(0,"#344958");
+floor.addColorStop(1,"#101923");
 
- ctx.fillStyle=floor;
- ctx.fillRect(0,H*.5,W,H*.5);
+ctx.fillStyle=floor;
+ctx.fillRect(0,H*.5,W,H*.5);
 
- // 地面透视网格
 
- for(let i=0;i<9;i++){
+/* 地面透视 */
 
-  let y=H*.5+Math.pow(i/8,2)*H*.5;
+for(let i=0;i<9;i++){
 
-  ctx.strokeStyle="#ffffff22";
-  ctx.beginPath();
-  ctx.moveTo(0,y);
-  ctx.lineTo(W,y);
-  ctx.stroke();
- }
+let y=H*.5+Math.pow(i/8,2)*H*.5;
 
- for(let i=-6;i<=6;i++){
+ctx.strokeStyle="#ffffff22";
 
-  ctx.strokeStyle="#ffffff19";
-  ctx.beginPath();
-  ctx.moveTo(W/2+i*20,H*.5);
-  ctx.lineTo(W/2+i*W/8,H);
-  ctx.stroke();
- }
+ctx.beginPath();
+ctx.moveTo(0,y);
+ctx.lineTo(W,y);
+ctx.stroke();
 
- // 敌人
-
- enemies.sort((a,b)=>
-  Math.hypot(b.x-player.x,b.y-player.y)-
-  Math.hypot(a.x-player.x,a.y-player.y)
- );
-
- enemies.forEach(e=>{
-
-  let dx=e.x-player.x;
-  let dy=e.y-player.y;
-
-  let d=Math.hypot(dx,dy);
-
-  let angle=Math.atan2(dx,dy)-player.a;
-
-  angle=Math.atan2(
-   Math.sin(angle),Math.cos(angle)
-  );
-
-  if(Math.abs(angle)>.9||d<1)return;
-
-  let sx=W/2+Math.tan(angle)*W*.52;
-  let size=Math.min(H*.6,H*1.25/d);
-  let top=H*.5-size*.45;
-
-  ctx.fillStyle="#17222d";
-
-  ctx.fillRect(
-   sx-size*.18,
-   top,
-   size*.36,
-   size*.7
-  );
-
-  ctx.fillStyle="#b54d43";
-
-  ctx.fillRect(
-   sx-size*.22,
-   top+size*.1,
-   size*.44,
-   size*.22
-  );
-
-  ctx.fillStyle="#d7b79e";
-
-  ctx.beginPath();
-  ctx.arc(
-   sx,top-size*.08,
-   size*.13,0,Math.PI*2
-  );
-  ctx.fill();
-
- });
-
- // 武器
-
- ctx.fillStyle="#17232e";
-
- ctx.fillRect(
-  W*.44,H*.84,W*.12,H*.2
- );
-
- ctx.fillStyle="#60788a";
-
- ctx.fillRect(
-  W*.485,H*.77,W*.03,H*.23
- );
-
- if(flash>0){
-
-  ctx.fillStyle="#ffe4a0";
-
-  ctx.beginPath();
-
-  ctx.arc(
-   W/2,H*.79,25,0,Math.PI*2
-  );
-
-  ctx.fill();
- }
 }
+
+
+/* 敌人 */
+
+let sorted=enemies.slice().sort((a,b)=>{
+
+return Math.hypot(b.x-player.x,b.y-player.y)-
+Math.hypot(a.x-player.x,a.y-player.y);
+
+});
+
+sorted.forEach(e=>{
+
+let dx=e.x-player.x;
+let dy=e.y-player.y;
+
+let d=Math.hypot(dx,dy);
+
+let angle=Math.atan2(dx,dy)-player.a;
+
+angle=Math.atan2(
+Math.sin(angle),
+Math.cos(angle)
+);
+
+if(Math.abs(angle)>.9||d<1)return;
+
+let sx=W/2+Math.tan(angle)*W*.52;
+
+let size=Math.min(H*.6,H*1.25/d);
+
+let top=H*.5-size*.45;
+
+
+/* 身体 */
+
+ctx.fillStyle="#17222d";
+
+ctx.fillRect(
+sx-size*.18,
+top,
+size*.36,
+size*.7
+);
+
+
+/* 衣服 */
+
+ctx.fillStyle="#b54d43";
+
+ctx.fillRect(
+sx-size*.22,
+top+size*.1,
+size*.44,
+size*.22
+);
+
+
+/* 头部 */
+
+ctx.fillStyle="#d7b79e";
+
+ctx.beginPath();
+
+ctx.arc(
+sx,top-size*.08,
+size*.13,0,Math.PI*2
+);
+
+ctx.fill();
+
+});
+
+
+/* 武器 */
+
+ctx.fillStyle="#17232e";
+
+ctx.fillRect(
+W*.44,H*.84,W*.12,H*.2
+);
+
+ctx.fillStyle="#60788a";
+
+ctx.fillRect(
+W*.485,H*.77,W*.03,H*.23
+);
+
+
+/* 枪口火焰 */
+
+if(flash>0){
+
+ctx.fillStyle="#ffe4a0";
+
+ctx.beginPath();
+
+ctx.arc(
+W/2,H*.79,25,0,Math.PI*2
+);
+
+ctx.fill();
+
+}
+
+}
+
+
+/* =====================
+   游戏主循环
+===================== */
 
 function loop(time){
 
- if(!running)return;
+if(!running)return;
 
- let dt=Math.min(.05,(time-last)/1000);
+let dt=Math.min(.05,(time-last)/1000);
 
- last=time;
+last=time;
 
- let speed=sprint?7:4;
+let speed=sprint?7:4;
 
- player.x+=
-  Math.sin(player.a)*move.y*speed*dt+
-  Math.cos(player.a)*move.x*speed*dt;
 
- player.y+=
-  Math.cos(player.a)*move.y*speed*dt-
-  Math.sin(player.a)*move.x*speed*dt;
+/* 玩家移动 */
 
- if(reloading>0){
+player.x+=
+Math.sin(player.a)*move.y*speed*dt+
+Math.cos(player.a)*move.x*speed*dt;
 
-  reloading-=dt;
+player.y+=
+Math.cos(player.a)*move.y*speed*dt-
+Math.sin(player.a)*move.x*speed*dt;
 
-  if(reloading<=0){
 
-   let n=Math.min(
-    30-player.ammo,
-    player.reserve
-   );
+/* 换弹 */
 
-   player.ammo+=n;
-   player.reserve-=n;
+if(reloading>0){
 
-   updateHUD();
-  }
- }
+reloading-=dt;
 
- flash=Math.max(0,flash-dt);
+if(reloading<=0){
 
- spawn-=dt;
+let n=Math.min(
+30-player.ammo,
+player.reserve
+);
 
- if(spawn<=0&&enemies.length<6){
+player.ammo+=n;
+player.reserve-=n;
 
-  spawnEnemy();
+updateHUD();
 
-  spawn=1.8+Math.random()*1.5;
- }
-
- enemies.forEach(e=>{
-
-  let dx=player.x-e.x;
-  let dy=player.y-e.y;
-
-  let d=Math.hypot(dx,dy);
-
-  if(d>2.5){
-
-   e.x+=dx/d*dt*.5;
-   e.y+=dy/d*dt*.5;
-
-  }else{
-
-   e.attack-=dt;
-
-   if(e.attack<=0){
-
-    e.attack=1.5;
-
-    player.hp=Math.max(0,player.hp-7);
-
-    updateHUD();
-
-    if(player.hp<=0){
-     finish();
-    }
-   }
-  }
- });
-
- drawScene();
-
- if(running)requestAnimationFrame(loop);
 }
 
-// 手机虚拟摇杆
+}
+
+flash=Math.max(0,flash-dt);
+
+
+/* 生成敌人 */
+
+spawn-=dt;
+
+if(spawn<=0&&enemies.length<6){
+
+spawnEnemy();
+
+spawn=1.8+Math.random()*1.5;
+
+}
+
+
+/* AI */
+
+enemies.forEach(e=>{
+
+let dx=player.x-e.x;
+let dy=player.y-e.y;
+
+let d=Math.hypot(dx,dy);
+
+if(d>2.5){
+
+e.x+=dx/d*dt*.5;
+e.y+=dy/d*dt*.5;
+
+}else{
+
+e.attack-=dt;
+
+if(e.attack<=0){
+
+e.attack=1.5;
+
+player.hp=Math.max(0,player.hp-7);
+
+updateHUD();
+
+if(player.hp<=0){
+
+finish();
+
+}
+
+}
+
+}
+
+});
+
+
+drawScene();
+
+if(running){
+
+requestAnimationFrame(loop);
+
+}
+
+}
+
+
+/* =====================
+   虚拟摇杆
+===================== */
 
 const stick=document.getElementById("stick");
 const knob=document.getElementById("knob");
@@ -707,56 +1035,70 @@ let joyId=null;
 
 stick.addEventListener("pointerdown",e=>{
 
- joyId=e.pointerId;
- stick.setPointerCapture(joyId);
- joyMove(e);
+if(!running)return;
+
+joyId=e.pointerId;
+
+stick.setPointerCapture(joyId);
+
+joyMove(e);
 
 });
 
 stick.addEventListener("pointermove",e=>{
 
- if(e.pointerId===joyId)joyMove(e);
+if(e.pointerId===joyId){
+
+joyMove(e);
+
+}
 
 });
 
 function joyMove(e){
 
- let r=stick.getBoundingClientRect();
+let r=stick.getBoundingClientRect();
 
- let dx=e.clientX-(r.left+r.width/2);
- let dy=e.clientY-(r.top+r.height/2);
+let dx=e.clientX-(r.left+r.width/2);
+let dy=e.clientY-(r.top+r.height/2);
 
- let d=Math.hypot(dx,dy);
+let d=Math.hypot(dx,dy);
 
- if(d>40){
-  dx=dx/d*40;
-  dy=dy/d*40;
- }
+if(d>40){
 
- knob.style.left=(39+dx)+"px";
- knob.style.top=(39+dy)+"px";
+dx=dx/d*40;
+dy=dy/d*40;
 
- move.x=dx/40;
- move.y=-dy/40;
+}
+
+knob.style.left=(39+dx)+"px";
+knob.style.top=(39+dy)+"px";
+
+move.x=dx/40;
+move.y=-dy/40;
 
 }
 
 function joyEnd(e){
 
- if(e.pointerId!==joyId)return;
+if(e.pointerId!==joyId)return;
 
- joyId=null;
+joyId=null;
 
- move={x:0,y:0};
+move={x:0,y:0};
 
- knob.style.left="39px";
- knob.style.top="39px";
+knob.style.left="39px";
+knob.style.top="39px";
+
 }
 
 stick.addEventListener("pointerup",joyEnd);
 stick.addEventListener("pointercancel",joyEnd);
 
-// 手机滑动转向
+
+/* =====================
+   视角控制
+===================== */
 
 const aim=document.getElementById("aim");
 
@@ -765,33 +1107,43 @@ let lastX=0;
 
 aim.addEventListener("pointerdown",e=>{
 
- aimId=e.pointerId;
- lastX=e.clientX;
+if(!running)return;
 
- aim.setPointerCapture(aimId);
+aimId=e.pointerId;
+
+lastX=e.clientX;
+
+aim.setPointerCapture(aimId);
 
 });
 
 aim.addEventListener("pointermove",e=>{
 
- if(e.pointerId!==aimId)return;
+if(e.pointerId!==aimId)return;
 
- player.a+=(e.clientX-lastX)*.008;
+player.a+=(e.clientX-lastX)*.008;
 
- lastX=e.clientX;
+lastX=e.clientX;
 
 });
 
 aim.addEventListener("pointerup",e=>{
- if(e.pointerId===aimId)aimId=null;
+
+if(e.pointerId===aimId){
+
+aimId=null;
+
+}
+
 });
 
 aim.addEventListener("pointercancel",()=>{
- aimId=null;
+
+aimId=null;
+
 });
 
-updateHUD();
-
 </script>
+
 </body>
 </html>

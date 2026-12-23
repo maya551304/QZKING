@@ -24,11 +24,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configure Android SDK
-        run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
-
       - name: Install Android SDK
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
@@ -40,14 +35,36 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      # 自动解压仓库中的 ZIP
+      - name: Extract Project ZIP
+        run: |
+          mkdir -p _qzking_unpacked
+
+          find . -type f -name "*.zip" \
+            ! -path "./_qzking_unpacked/*" \
+            -print0 | while IFS= read -r -d '' file
+          do
+            echo "Extracting: $file"
+            unzip -oq "$file" -d _qzking_unpacked
+          done
+
+      # 自动搜索安卓工程
       - name: Find Android Project
         run: |
-          PROJECT_FILE=$(find . -maxdepth 5 \
-            -name settings.gradle \
-            -type f | head -n 1)
+          echo "Searching Android project..."
+
+          find . -type f \
+            \( -name "settings.gradle" -o -name "settings.gradle.kts" \) \
+            -not -path "./.git/*"
+
+          PROJECT_FILE=$(find . -type f \
+            \( -name "settings.gradle" -o -name "settings.gradle.kts" \) \
+            -not -path "./.git/*" | head -n 1)
 
           if [ -z "$PROJECT_FILE" ]; then
-            echo "ERROR: settings.gradle not found"
+            echo "ERROR: Android project not found."
+            echo "Repository files:"
+            find . -maxdepth 5 -type f
             exit 1
           fi
 
@@ -55,17 +72,20 @@ jobs:
 
           echo "ANDROID_PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
 
-          echo "Project found: $PROJECT_DIR"
+          echo "Found project: $PROJECT_DIR"
 
+      # 编译 APK
       - name: Build APK
         run: |
           cd "$ANDROID_PROJECT_DIR"
           gradle assembleDebug
 
+      # 重命名
       - name: Rename APK
         run: |
           cp "$ANDROID_PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" QZKING.apk
 
+      # 上传 APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

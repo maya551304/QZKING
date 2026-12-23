@@ -1,7 +1,3 @@
-QZKING/
-├── .github/
-│   └── workflows/
-│       └── build-apk.yml
-├── README.md
-├── settings.gradle
-└── build.gradle
+plugins {
+    id 'com.android.application' version '8.7.3' apply false
+}

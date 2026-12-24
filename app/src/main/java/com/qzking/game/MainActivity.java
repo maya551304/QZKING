@@ -3503,6 +3503,7 @@ public class MainActivity extends Activity {
 
         immersive();
     }
+}
 
     // ==========================================
     // PART 3 END - QZKING V3.0

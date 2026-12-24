@@ -13,6 +13,13 @@ import java.util.*;
 
 public class MainActivity extends Activity {
 
+    // ==============================
+    // QZKING V3.0
+    // PART 1 START
+    // ==============================
+
+    static final String VERSION = "V3.0";
+
     static final String[] RANKS = {
         "青铜", "白银", "黄金",
         "白金", "钻石", "星射", "王者"
@@ -37,18 +44,106 @@ public class MainActivity extends Activity {
         0xFFFF4040
     };
 
-    final int BG = 0xFF101827;
-    final int PANEL = 0xFF202D40;
-    final int CYAN = 0xFF43DFFF;
+    static final int BG = 0xFF101827;
+    static final int PANEL = 0xFF202D40;
+    static final int CYAN = 0xFF43DFFF;
 
-    ArrayList<Weapon> weapons = new ArrayList<>();
+    static final int BLUE = 0xFF38A8FF;
+    static final int RED = 0xFFFF5050;
+
+    // 武器类别
+
+    static final int SNIPER = 0;
+    static final int RIFLE = 1;
+    static final int PISTOL = 2;
+    static final int KNIFE = 3;
+
+    // 背包装备槽
+
+    static final int SLOT_RIFLE = 0;
+    static final int SLOT_SNIPER = 1;
+    static final int SLOT_PISTOL = 2;
+    static final int SLOT_KNIFE = 3;
+
+    static final int[] SLOT_TYPES = {
+        RIFLE, SNIPER, PISTOL, KNIFE
+    };
+
+    static final String[] SLOT_NAMES = {
+        "突击步枪",
+        "狙击枪",
+        "手枪",
+        "近战刀具"
+    };
+
+    // 游戏模式
+
+    static final int MODE_SOLO = 0;
+    static final int MODE_TEAM = 1;
+    static final int MODE_ELIMINATION = 2;
+    static final int MODE_SNIPER = 3;
+    static final int MODE_PISTOL = 4;
+    static final int MODE_KNIFE = 5;
+    static final int MODE_TRAINING = 6;
+
+    static final String[] MODE_NAMES = {
+        "个人闯关",
+        "5V5团队竞技",
+        "5V5团队歼灭",
+        "5V5狙击对决",
+        "5V5手枪对决",
+        "5V5近战竞技",
+        "无限训练场"
+    };
+
+    // 竞技难度
+
+    static final String[] TIERS = {
+        "普通竞技",
+        "中级竞技",
+        "高级竞技"
+    };
+
+    // AI角色
+
+    static final String[] AI_ROLES = {
+        "突击兵",
+        "狙击手",
+        "防御兵",
+        "支援兵",
+        "近战兵"
+    };
+
+    // 全局数据
+
+    final ArrayList<Weapon> weapons =
+        new ArrayList<>();
+
+    final ArrayList<Armor> armors =
+        new ArrayList<>();
 
     SharedPreferences save;
 
-    int points;
-    int equipped;
+    int points = 0;
+
+    int totalWins = 0;
+    int totalLosses = 0;
+    int totalKills = 0;
+
+    int armorIndex = 0;
+
+    int selectedMode = MODE_TEAM;
+    int selectedTier = 0;
+
+    int[] loadout = {
+        100, 0, 150, 170
+    };
 
     GameView game;
+
+    // ==============================
+    // 应用初始化
+    // ==============================
 
     @Override
     public void onCreate(Bundle state) {
@@ -56,73 +151,124 @@ public class MainActivity extends Activity {
         super.onCreate(state);
 
         getWindow().addFlags(
-            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            WindowManager.LayoutParams
+                .FLAG_KEEP_SCREEN_ON
         );
 
         immersive();
 
         save = getSharedPreferences(
-            "QZKING_SAVE", MODE_PRIVATE
-        );
-
-        points = Math.max(
-            0, save.getInt("points", 0)
+            "QZKING_SAVE",
+            MODE_PRIVATE
         );
 
         createWeapons();
+        createArmors();
 
-        equipped = Math.max(
-            0,
-            Math.min(
-                weapons.size() - 1,
-                save.getInt("equipped", 0)
-            )
-        );
-
-        if (weapons.get(equipped).grade > rank()) {
-            equipped = 0;
-        }
+        loadGame();
 
         showMenu();
     }
 
     void immersive() {
 
-        getWindow().getDecorView()
+        getWindow()
+            .getDecorView()
             .setSystemUiVisibility(
+
                 View.SYSTEM_UI_FLAG_FULLSCREEN |
+
                 View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
+
                 View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN |
+
                 View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION |
+
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE
             );
     }
 
+    // ==============================
+    // 段位系统
+    // ==============================
+
     int rank() {
-        return Math.min(6, points / 100);
+
+        return Math.max(
+            0,
+            Math.min(6, points / 100)
+        );
     }
 
-    void saveGame() {
+    String rankName() {
 
-        save.edit()
-            .putInt("points", points)
-            .putInt("equipped", equipped)
-            .apply();
+        return RANKS[rank()];
     }
 
-    // 武器数据
+    boolean tierAllowed(int tier) {
+
+        int r = rank();
+
+        switch(tier) {
+
+            case 0:
+                return r <= 2;
+
+            case 1:
+                return r >= 2 && r <= 4;
+
+            case 2:
+                return r >= 4;
+
+            default:
+                return false;
+        }
+    }
+
+    int defaultTier() {
+
+        if(rank() >= 4) {
+
+            return 2;
+        }
+
+        if(rank() >= 2) {
+
+            return 1;
+        }
+
+        return 0;
+    }
+
+    int nextRankPoints() {
+
+        if(rank() >= 6) {
+
+            return 0;
+        }
+
+        return (rank() + 1) * 100 - points;
+    }
+
+    // ==============================
+    // 武器数据结构
+    // ==============================
 
     class Weapon {
 
         int id;
         int grade;
         int type;
+
         int damage;
         int magazine;
         int interval;
         int reloadTime;
+
         int style;
+        int skin;
 
         float range;
 
@@ -141,51 +287,163 @@ public class MainActivity extends Activity {
             this.grade = grade;
 
             style = id % 10;
+            skin = id % 8;
 
-            switch (type) {
+            switch(type) {
 
-                case 0:
+                case SNIPER:
+
                     damage = 55 + grade * 5;
                     magazine = 5;
-                    interval = 750;
+                    interval = 850;
+                    reloadTime = 1600;
                     range = 1100;
+
                     break;
 
-                case 1:
+                case RIFLE:
+
                     damage = 20 + grade * 3;
                     magazine = 30;
-                    interval = 130;
+                    interval = 140;
+                    reloadTime = 1300;
                     range = 650;
+
                     break;
 
-                case 2:
+                case PISTOL:
+
                     damage = 25 + grade * 3;
                     magazine = 12;
-                    interval = 280;
-                    range = 500;
+                    interval = 300;
+                    reloadTime = 1000;
+                    range = 450;
+
                     break;
 
-                default:
+                case KNIFE:
+
                     damage = 40 + grade * 5;
-                    magazine = 1;
-                    interval = 450;
+                    magazine = 0;
+                    interval = 500;
+                    reloadTime = 0;
                     range = 85;
+
                     break;
             }
-
-            reloadTime = 1300;
         }
 
         String typeName() {
 
-            return new String[]{
-                "狙击枪",
-                "突击步枪",
-                "手枪",
-                "刀具"
-            }[type];
+            switch(type) {
+
+                case SNIPER:
+                    return "狙击枪";
+
+                case RIFLE:
+                    return "突击步枪";
+
+                case PISTOL:
+                    return "手枪";
+
+                default:
+                    return "近战刀具";
+            }
+        }
+
+        boolean unlocked() {
+
+            return grade <= rank();
         }
     }
+
+    // ==============================
+    // 防具数据结构
+    // ==============================
+
+    class Armor {
+
+        String name;
+
+        int id;
+        int durability;
+        int unlockRank;
+        int color;
+
+        float reduction;
+
+        Armor(
+            int id,
+            String name,
+            int durability,
+            float reduction,
+            int unlockRank,
+            int color
+        ) {
+
+            this.id = id;
+            this.name = name;
+            this.durability = durability;
+            this.reduction = reduction;
+            this.unlockRank = unlockRank;
+            this.color = color;
+        }
+
+        boolean unlocked() {
+
+            return rank() >= unlockRank;
+        }
+    }
+
+    void createArmors() {
+
+        armors.clear();
+
+        armors.add(
+
+            new Armor(
+                0,
+                "普通防弹衣",
+                50,
+                0.20f,
+                0,
+                0xFF82918A
+            )
+        );
+
+        armors.add(
+
+            new Armor(
+                1,
+                "重级防弹衣",
+                100,
+                0.35f,
+                2,
+                0xFF4088DD
+            )
+        );
+
+        armors.add(
+
+            new Armor(
+                2,
+                "高级防弹衣",
+                150,
+                0.50f,
+                4,
+                0xFFFFC342
+            )
+        );
+    }
+
+    Armor currentArmor() {
+
+        return armors.get(armorIndex);
+    }
+
+    // ==============================
+    // 创建200种武器
+    // ==============================
 
     void addWeapons(
         String prefix,
@@ -196,27 +454,42 @@ public class MainActivity extends Activity {
 
         String[] list = names.split(",");
 
+        int expected = 0;
+
+        for(int n : distribution) {
+
+            expected += n;
+        }
+
+        if(list.length != expected) {
+
+            throw new IllegalStateException(
+                prefix + " 武器数据数量错误"
+            );
+        }
+
         int index = 0;
 
-        for (int grade = 0; grade < 7; grade++) {
+        for(int grade = 0;
+            grade < 7;
+            grade++) {
 
-            for (
-                int j = 0;
+            for(int j = 0;
                 j < distribution[grade];
-                j++
-            ) {
+                j++) {
 
-                if (index >= list.length) return;
+                String number = String.format(
+                    Locale.US,
+                    "%02d",
+                    index + 1
+                );
 
                 weapons.add(
+
                     new Weapon(
                         weapons.size() + 1,
-                        prefix + "-" +
-                        String.format(
-                            Locale.US,
-                            "%02d",
-                            index + 1
-                        ) + " " + list[index],
+                        prefix + "-" + number +
+                        " " + list[index],
                         type,
                         grade
                     )
@@ -234,7 +507,9 @@ public class MainActivity extends Activity {
         // 100种狙击枪
 
         addWeapons(
-            "S", 0,
+
+            "S",
+            SNIPER,
 
             "铁管,灰鼠,荒原,老兵,黑木," +
             "沙虫,铁锈,猎犬,枯叶,游民," +
@@ -265,15 +540,20 @@ public class MainActivity extends Activity {
             "时空裂变,神域裁决,宇宙之眼,无限终焉," +
             "混沌至尊,王者天启",
 
-            new int[]{10,10,15,15,20,20,10}
+            new int[]{
+                10,10,15,15,20,20,10
+            }
         );
 
         // 50种突击步枪
 
         addWeapons(
-            "AR", 1,
+
+            "AR",
+            RIFLE,
 
             "铁拳,废土,灰熊,野火,黑石," +
+
             "猎豹,野狼,战犬,赤蛇,沙暴," +
 
             "银狼,狂风,火狐,雷蛇,黑虎,冰狼,战鹰," +
@@ -287,581 +567,2194 @@ public class MainActivity extends Activity {
             "暗黑天使,星空先锋,虚空战士,地狱火," +
             "永恒守卫,混沌先锋," +
 
-            "创世战神,至尊龙皇,银河主宰,无限风暴,王者之怒",
+            "创世战神,至尊龙皇,银河主宰," +
+            "无限风暴,王者之怒",
 
-            new int[]{5,5,7,8,10,10,5}
+            new int[]{
+                5,5,7,8,10,10,5
+            }
         );
 
         // 20种手枪
 
         addWeapons(
-            "P", 2,
+
+            "P",
+            PISTOL,
 
             "小铁拳,灰影,黑蛇,赤蝎," +
+
             "银蛇,沙鹰,夜狐," +
+
             "冰刺,雷鸣,黑鹰," +
+
             "火凤凰,银色裁决,幽灵之牙,赤龙之息," +
+
             "黄金之鹰,雷神之怒,暗夜审判,星辰之光," +
+
             "神罚,王者裁决",
 
-            new int[]{2,2,3,3,4,4,2}
+            new int[]{
+                2,2,3,3,4,4,2
+            }
         );
 
-        // 30种刀具
+        // 30种近战刀具
 
         addWeapons(
-            "K", 3,
+
+            "K",
+            KNIFE,
 
             "铁片刀,生锈小刀,废土短刀," +
+
             "普通匕首,黑铁短刀,猎人之刃," +
+
             "银色匕首,蝴蝶之刃,狼牙刀,黑蛇之刃," +
+
             "赤蝎之刃,暗影爪刀,寒冰短刀,烈焰战刀," +
+
             "银月弯刀,雷霆之刃,黑曜战刀,赤龙战刃," +
             "幽灵双刃,冰霜之牙," +
+
             "黄金龙刃,凤凰之刃,暗夜魔刃,天使之翼," +
             "深渊魔刀,星空之刃," +
+
             "神龙裁决,混沌魔刃,创世神剑,王者永恒之刃",
 
-            new int[]{3,3,4,4,6,6,4}
+            new int[]{
+                3,3,4,4,6,6,4
+            }
         );
+
+        if(weapons.size() != 200) {
+
+            throw new IllegalStateException(
+                "武器总数必须为200"
+            );
+        }
     }
 
-    // PART 1 END
+    // ==============================
+    // 四武器背包
+    // ==============================
 
-// PART 2 START
+    int firstWeapon(int type) {
 
-    void box(Canvas c, Paint p,
-             float l, float t, float r, float b,
-             int color) {
+        for(int i = 0;
+            i < weapons.size();
+            i++) {
 
-        p.setColor(color);
-        p.setStyle(Paint.Style.FILL);
-        c.drawRoundRect(
-            new RectF(l,t,r,b),3,3,p
-        );
-    }
+            Weapon w = weapons.get(i);
 
-    void polygon(Canvas c, Paint p,
-                 int color, float... xy) {
+            if(w.type == type &&
+               w.grade == 0) {
 
-        Path path = new Path();
-        path.moveTo(xy[0],xy[1]);
-
-        for(int i=2;i<xy.length;i+=2){
-            path.lineTo(xy[i],xy[i+1]);
+                return i;
+            }
         }
 
-        path.close();
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(color);
-        c.drawPath(path,p);
+        return 0;
     }
 
-    // 武器美术绘制
+    int slotForType(int type) {
 
-    void drawWeapon(Canvas c, Paint p,
-                    Weapon w, float x, float y,
-                    float scale, float angle) {
+        for(int i = 0; i < 4; i++) {
+
+            if(SLOT_TYPES[i] == type) {
+
+                return i;
+            }
+        }
+
+        return 0;
+    }
+
+    Weapon getSlotWeapon(int slot) {
+
+        return weapons.get(loadout[slot]);
+    }
+
+    boolean equipWeapon(int index) {
+
+        if(index < 0 ||
+           index >= weapons.size()) {
+
+            return false;
+        }
+
+        Weapon w = weapons.get(index);
+
+        if(!w.unlocked()) {
+
+            return false;
+        }
+
+        int slot = slotForType(w.type);
+
+        loadout[slot] = index;
+
+        saveGame();
+
+        return true;
+    }
+
+    boolean equipArmor(int index) {
+
+        if(index < 0 ||
+           index >= armors.size()) {
+
+            return false;
+        }
+
+        if(!armors.get(index).unlocked()) {
+
+            return false;
+        }
+
+        armorIndex = index;
+
+        saveGame();
+
+        return true;
+    }
+
+    // ==============================
+    // 装备检查
+    // ==============================
+
+    void validateLoadout() {
+
+        for(int i = 0; i < 4; i++) {
+
+            int index = loadout[i];
+
+            boolean valid =
+                index >= 0 &&
+                index < weapons.size();
+
+            if(valid) {
+
+                Weapon w = weapons.get(index);
+
+                valid =
+                    w.type == SLOT_TYPES[i] &&
+                    w.unlocked();
+            }
+
+            if(!valid) {
+
+                loadout[i] =
+                    firstWeapon(SLOT_TYPES[i]);
+            }
+        }
+
+        if(armorIndex < 0 ||
+           armorIndex >= armors.size()) {
+
+            armorIndex = 0;
+        }
+
+        if(!armors.get(armorIndex).unlocked()) {
+
+            armorIndex = 0;
+        }
+    }
+
+    // ==============================
+    // 独立弹药数据
+    // ==============================
+
+    class WeaponState {
+
+        Weapon weapon;
+
+        int ammo;
+
+        boolean reloading = false;
+
+        long reloadUntil = 0;
+        long lastShot = 0;
+
+        WeaponState(Weapon weapon) {
+
+            this.weapon = weapon;
+
+            ammo = weapon.magazine;
+        }
+
+        void reset() {
+
+            ammo = weapon.magazine;
+
+            reloading = false;
+            reloadUntil = 0;
+            lastShot = 0;
+        }
+
+        void beginReload(long now) {
+
+            if(weapon.type == KNIFE) {
+
+                return;
+            }
+
+            if(reloading || ammo > 0) {
+
+                return;
+            }
+
+            reloading = true;
+
+            reloadUntil =
+                now + weapon.reloadTime;
+        }
+
+        void update(long now) {
+
+            if(reloading &&
+               now >= reloadUntil) {
+
+                ammo = weapon.magazine;
+
+                reloading = false;
+            }
+        }
+
+        float reloadProgress(long now) {
+
+            if(!reloading ||
+               weapon.reloadTime <= 0) {
+
+                return 1;
+            }
+
+            float progress =
+                1f -
+                (reloadUntil - now) /
+                (float)weapon.reloadTime;
+
+            return Math.max(
+                0f,
+                Math.min(1f, progress)
+            );
+        }
+
+        String ammoText() {
+
+            if(weapon.type == KNIFE) {
+
+                return "∞";
+            }
+
+            if(reloading) {
+
+                return "换弹中";
+            }
+
+            return ammo + "/" +
+                weapon.magazine;
+        }
+    }
+
+    // ==============================
+    // 游戏存档
+    // ==============================
+
+    void loadGame() {
+
+        points = Math.max(
+            0,
+            save.getInt("points", 0)
+        );
+
+        totalWins = save.getInt(
+            "totalWins", 0
+        );
+
+        totalLosses = save.getInt(
+            "totalLosses", 0
+        );
+
+        totalKills = save.getInt(
+            "totalKills", 0
+        );
+
+        armorIndex = save.getInt(
+            "armorIndex", 0
+        );
+
+        for(int i = 0; i < 4; i++) {
+
+            loadout[i] = save.getInt(
+                "slot_" + i,
+                firstWeapon(SLOT_TYPES[i])
+            );
+        }
+
+        // 兼容V2旧版装备存档
+
+        if(!save.getBoolean(
+            "v3_migrated", false
+        )) {
+
+            int old = save.getInt(
+                "equipped", -1
+            );
+
+            if(old >= 0 &&
+               old < weapons.size()) {
+
+                Weapon w = weapons.get(old);
+
+                if(w.unlocked()) {
+
+                    loadout[
+                        slotForType(w.type)
+                    ] = old;
+                }
+            }
+        }
+
+        selectedMode = save.getInt(
+            "selectedMode",
+            MODE_TEAM
+        );
+
+        if(selectedMode < 0 ||
+           selectedMode >= MODE_NAMES.length) {
+
+            selectedMode = MODE_TEAM;
+        }
+
+        selectedTier = save.getInt(
+            "selectedTier",
+            defaultTier()
+        );
+
+        if(!tierAllowed(selectedTier)) {
+
+            selectedTier = defaultTier();
+        }
+
+        validateLoadout();
+
+        saveGame();
+    }
+
+    void saveGame() {
+
+        SharedPreferences.Editor editor =
+            save.edit();
+
+        editor.putInt(
+            "points", points
+        );
+
+        editor.putInt(
+            "totalWins", totalWins
+        );
+
+        editor.putInt(
+            "totalLosses", totalLosses
+        );
+
+        editor.putInt(
+            "totalKills", totalKills
+        );
+
+        editor.putInt(
+            "armorIndex", armorIndex
+        );
+
+        editor.putInt(
+            "selectedMode", selectedMode
+        );
+
+        editor.putInt(
+            "selectedTier", selectedTier
+        );
+
+        for(int i = 0; i < 4; i++) {
+
+            editor.putInt(
+                "slot_" + i,
+                loadout[i]
+            );
+        }
+
+        editor.putBoolean(
+            "v3_migrated", true
+        );
+
+        editor.apply();
+    }
+
+    // PART 1 END - QZKING V3.0
+
+// ==========================================
+    // QZKING V3.0
+    // PART 2
+    // 武器模型、人物模型、防具模型
+    // ==========================================
+
+    // ==============================
+    // 绘图工具
+    // ==============================
+
+    Paint paint = new Paint(
+        Paint.ANTI_ALIAS_FLAG
+    );
+
+    Paint strokePaint = new Paint(
+        Paint.ANTI_ALIAS_FLAG
+    );
+
+    void fill(Canvas c, int color) {
+
+        paint.setColor(color);
+        paint.setStyle(Paint.Style.FILL);
+
+    }
+
+    void stroke(
+        Canvas c,
+        int color,
+        float width
+    ) {
+
+        paint.setColor(color);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(width);
+
+    }
+
+    void text(
+        Canvas c,
+        String value,
+        float x,
+        float y,
+        float size,
+        int color
+    ) {
+
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(color);
+        paint.setTextSize(size);
+        paint.setTypeface(
+            Typeface.create(
+                "sans-serif",
+                Typeface.BOLD
+            )
+        );
+
+        c.drawText(value, x, y, paint);
+
+    }
+
+    void roundRect(
+        Canvas c,
+        float left,
+        float top,
+        float right,
+        float bottom,
+        float radius,
+        int color
+    ) {
+
+        fill(c, color);
+
+        c.drawRoundRect(
+            left,
+            top,
+            right,
+            bottom,
+            radius,
+            radius,
+            paint
+        );
+
+    }
+
+    // ==============================
+    // 武器颜色系统
+    // ==============================
+
+    int weaponColor(Weapon w) {
+
+        int[] colors = {
+
+            0xFF777777,
+            0xFFB4B4B4,
+            0xFF42C978,
+            0xFF319CFF,
+            0xFFB85BFF,
+            0xFFFFC13B,
+            0xFFFF4242
+
+        };
+
+        return colors[
+            Math.max(
+                0,
+                Math.min(6, w.grade)
+            )
+        ];
+
+    }
+
+    int metalColor(int style) {
+
+        int[] colors = {
+
+            0xFF343A43,
+            0xFF606C79,
+            0xFF775D43,
+            0xFF343E35,
+            0xFF704B4B,
+            0xFF303B58,
+            0xFF6D6D79,
+            0xFF7D6639,
+            0xFF393939,
+            0xFF515C69
+
+        };
+
+        return colors[
+            Math.floorMod(style, colors.length)
+        ];
+
+    }
+
+    // ==============================
+    // 武器图标
+    // ==============================
+
+    void drawWeaponIcon(
+        Canvas c,
+        Weapon w,
+        RectF box,
+        boolean selected
+    ) {
 
         c.save();
-        c.translate(x,y);
-        c.rotate(angle);
-        c.scale(scale,scale);
 
-        int accent=COLORS[w.grade];
-        int metal=0xFF414D5D;
-        int dark=0xFF151D28;
-        int light=0xFF8192A5;
+        float cx = box.centerX();
+        float cy = box.centerY();
 
-        float variant=w.style;
+        float scale = Math.min(
+            box.width() / 180f,
+            box.height() / 100f
+        );
 
-        if(w.grade==0){
-            metal=0xFF665A50;
-        }
+        c.translate(cx, cy);
+        c.scale(scale, scale);
 
-        if(w.grade>=5){
-            metal=0xFF38475C;
-        }
+        int body = metalColor(w.style);
 
-        // 传说与神话武器发光
+        int edge = 0xFF151A21;
 
-        if(w.grade>=5){
+        int accent = weaponColor(w);
 
-            int alpha=45+(int)(
-                35*(1+Math.sin(
-                    SystemClock.elapsedRealtime()/180.0
-                ))
+        // 选中光效
+
+        if(selected) {
+
+            stroke(c, accent, 5);
+
+            c.drawRoundRect(
+                -88, -39,
+                88, 39,
+                10, 10,
+                paint
             );
 
-            p.setStyle(Paint.Style.FILL);
-
-            p.setColor(Color.argb(
-                alpha,
-                Color.red(accent),
-                Color.green(accent),
-                Color.blue(accent)
-            ));
-
-            c.drawOval(
-                new RectF(-48,-24,115,28),p
-            );
         }
 
-        switch(w.type){
+        switch(w.type) {
 
-            // 狙击枪外观
+            case RIFLE:
 
-            case 0:
-
-                polygon(c,p,metal,
-                    -45,-9,
-                    -16,-12,
-                    -8,8,
-                    -38,12,
-                    -45,5
+                drawRifleModel(
+                    c, w, body, edge, accent
                 );
-
-                box(c,p,-18,-11,43,11,metal);
-
-                box(c,p,40,-5,
-                    95+variant*2,5,dark);
-
-                box(c,p,92+variant*2,-9,
-                    108+variant*2,9,light);
-
-                box(c,p,-8,-23,30,-15,dark);
-
-                box(c,p,-13,-26,-5,-12,light);
-
-                box(c,p,28,-26,37,-12,light);
-
-                polygon(c,p,dark,
-                    0,8,15,8,
-                    10,29,-2,26
-                );
-
-                box(c,p,19,9,30,23,metal);
-
-                box(c,p,-12,-8,38,-5,accent);
-
-                if(w.style%2==0){
-
-                    polygon(c,p,accent,
-                        38,-13,58,-8,
-                        43,3,31,0
-                    );
-                }
 
                 break;
 
-            // 突击步枪外观
+            case SNIPER:
 
-            case 1:
-
-                polygon(c,p,dark,
-                    -40,-9,-13,-11,
-                    -5,10,-35,13
+                drawSniperModel(
+                    c, w, body, edge, accent
                 );
-
-                box(c,p,-15,-13,40,12,metal);
-
-                box(c,p,38,-7,
-                    65+variant*2,7,dark);
-
-                box(c,p,64+variant*2,-10,
-                    76+variant*2,10,light);
-
-                polygon(c,p,metal,
-                    8,9,25,9,
-                    32,31,18,34
-                );
-
-                polygon(c,p,dark,
-                    -6,9,5,9,
-                    0,28,-12,26
-                );
-
-                box(c,p,2,-20,23,-14,dark);
-
-                box(c,p,-10,-9,37,-5,accent);
-
-                for(int i=0;i<3;i++){
-
-                    box(c,p,
-                        26+i*6,-2,
-                        29+i*6,5,light
-                    );
-                }
 
                 break;
 
-            // 手枪外观
+            case PISTOL:
 
-            case 2:
-
-                box(c,p,-12,-12,
-                    32+variant*2,4,metal);
-
-                box(c,p,-10,-7,
-                    28+variant*2,-4,accent);
-
-                polygon(c,p,dark,
-                    -10,3,9,3,
-                    3,29,-13,29
+                drawPistolModel(
+                    c, w, body, edge, accent
                 );
-
-                box(c,p,25+variant*2,-8,
-                    39+variant*2,0,light);
-
-                for(int i=0;i<4;i++){
-
-                    box(c,p,
-                        -7+i*3,-11,
-                        -6+i*3,-5,dark
-                    );
-                }
 
                 break;
 
-            // 刀具外观
+            case KNIFE:
 
-            case 3:
-
-                box(c,p,-35,-7,-5,7,dark);
-
-                box(c,p,-8,-15,0,15,accent);
-
-                polygon(c,p,light,
-                    0,-10,
-                    35+variant*3,-15,
-                    67+variant*3,0,
-                    30+variant*3,11,
-                    0,8
+                drawKnifeModel(
+                    c, w, body, edge, accent
                 );
-
-                polygon(c,p,accent,
-                    0,-4,
-                    35+variant*3,-8,
-                    67+variant*3,0,
-                    25,4
-                );
-
-                for(int i=0;i<5;i++){
-
-                    box(c,p,
-                        -32+i*5,-6,
-                        -30+i*5,6,metal
-                    );
-                }
 
                 break;
-        }
 
-        // 每把武器的独立装饰
-
-        Random detail=new Random(w.id*973L);
-
-        for(int i=0;i<5;i++){
-
-            float dx=detail.nextInt(24);
-            float dy=detail.nextInt(8)-4;
-
-            p.setColor(accent);
-
-            c.drawCircle(
-                dx,dy,
-                0.8f+detail.nextFloat(),p
-            );
-        }
-
-        // A级专属金色标志
-
-        if(w.grade==6){
-
-            polygon(c,p,0xFFFFD76A,
-                4,-14,
-                10,-22,
-                16,-14,
-                10,-7
-            );
         }
 
         c.restore();
+
     }
 
-    // 游戏界面基础组件
+    // ==============================
+    // 突击步枪模型
+    // ==============================
 
-    LinearLayout page(){
+    void drawRifleModel(
+        Canvas c,
+        Weapon w,
+        int body,
+        int edge,
+        int accent
+    ) {
 
-        LinearLayout root=new LinearLayout(this);
+        // 枪托
+
+        fill(c, body);
+
+        Path stock = new Path();
+
+        stock.moveTo(-82, -9);
+        stock.lineTo(-55, -12);
+        stock.lineTo(-49, 12);
+        stock.lineTo(-82, 9);
+        stock.close();
+
+        c.drawPath(stock, paint);
+
+        // 主枪身
+
+        roundRect(
+            c,
+            -58, -14,
+            49, 14,
+            5,
+            body
+        );
+
+        // 上机匣
+
+        roundRect(
+            c,
+            -43, -18,
+            45, -8,
+            3,
+            0xFF777E87
+        );
+
+        // 枪管
+
+        roundRect(
+            c,
+            42, -5,
+            82, 5,
+            2,
+            0xFF292E36
+        );
+
+        // 枪口
+
+        roundRect(
+            c,
+            76, -7,
+            88, 7,
+            2,
+            0xFF11151B
+        );
+
+        // 弹匣
+
+        fill(c, 0xFF272D34);
+
+        Path magazine = new Path();
+
+        magazine.moveTo(-12, 10);
+        magazine.lineTo(14, 10);
+        magazine.lineTo(19, 38);
+        magazine.lineTo(-7, 38);
+        magazine.close();
+
+        c.drawPath(magazine, paint);
+
+        // 握把
+
+        roundRect(
+            c,
+            20, 10,
+            35, 29,
+            3,
+            body
+        );
+
+        // 护木
+
+        roundRect(
+            c,
+            7, -12,
+            40, 12,
+            3,
+            0xFF414953
+        );
+
+        // 导轨
+
+        roundRect(
+            c,
+            -28, -22,
+            33, -18,
+            2,
+            accent
+        );
+
+        // 瞄准器
+
+        fill(c, 0xFF171C22);
+
+        c.drawCircle(
+            -28, -27, 4, paint
+        );
+
+        c.drawCircle(
+            30, -27, 4, paint
+        );
+
+        // 扳机
+
+        stroke(c, 0xFF171C22, 3);
+
+        c.drawArc(
+            -3, -4,
+            17, 18,
+            0, 180,
+            false,
+            paint
+        );
+
+        // 装饰线
+
+        roundRect(
+            c,
+            -46, 3,
+            40, 5,
+            1,
+            accent
+        );
+
+        // 不同枪型的个性化造型
+
+        if(w.style % 3 == 0) {
+
+            roundRect(
+                c,
+                -65, -19,
+                -42, -14,
+                2,
+                accent
+            );
+
+        }
+
+        if(w.style % 3 == 1) {
+
+            roundRect(
+                c,
+                10, -27,
+                35, -19,
+                3,
+                0xFF171C22
+            );
+
+        }
+
+        if(w.style % 3 == 2) {
+
+            stroke(c, accent, 3);
+
+            c.drawCircle(
+                0, 0, 9, paint
+            );
+
+        }
+
+    }
+
+    // ==============================
+    // 狙击枪模型
+    // ==============================
+
+    void drawSniperModel(
+        Canvas c,
+        Weapon w,
+        int body,
+        int edge,
+        int accent
+    ) {
+
+        // 长枪托
+
+        fill(c, body);
+
+        Path stock = new Path();
+
+        stock.moveTo(-87, -12);
+        stock.lineTo(-48, -16);
+        stock.lineTo(-42, 13);
+        stock.lineTo(-87, 10);
+        stock.close();
+
+        c.drawPath(stock, paint);
+
+        // 主枪身
+
+        roundRect(
+            c,
+            -55, -11,
+            50, 11,
+            4,
+            body
+        );
+
+        // 长枪管
+
+        roundRect(
+            c,
+            43, -4,
+            91, 4,
+            2,
+            0xFF242A33
+        );
+
+        // 枪口制退器
+
+        roundRect(
+            c,
+            82, -9,
+            98, 9,
+            2,
+            0xFF171C23
+        );
+
+        // 狙击镜底座
+
+        roundRect(
+            c,
+            -20, -21,
+            27, -13,
+            3,
+            0xFF222830
+        );
+
+        // 狙击镜主体
+
+        roundRect(
+            c,
+            -29, -35,
+            35, -18,
+            7,
+            0xFF303A48
+        );
+
+        // 镜片
+
+        fill(c, 0xFF58CFFF);
+
+        c.drawCircle(
+            -25, -26, 7, paint
+        );
+
+        c.drawCircle(
+            31, -26, 7, paint
+        );
+
+        // 镜片反光
+
+        fill(c, 0xFFFFFFFF);
+
+        c.drawCircle(
+            -27, -28, 2, paint
+        );
+
+        // 弹匣
+
+        roundRect(
+            c,
+            -6, 9,
+            12, 34,
+            3,
+            0xFF242A32
+        );
+
+        // 握把
+
+        roundRect(
+            c,
+            23, 8,
+            38, 26,
+            3,
+            body
+        );
+
+        // 枪托支架
+
+        roundRect(
+            c,
+            -82, 8,
+            -48, 15,
+            3,
+            0xFF262D36
+        );
+
+        // 狙击枪特殊装饰
+
+        stroke(c, accent, 3);
+
+        c.drawLine(
+            -43, 0,
+            40, 0,
+            paint
+        );
+
+        if(w.style % 2 == 0) {
+
+            fill(c, accent);
+
+            c.drawCircle(
+                0, -27, 3, paint
+            );
+
+        }
+
+    }
+
+    // ==============================
+    // 手枪模型
+    // ==============================
+
+    void drawPistolModel(
+        Canvas c,
+        Weapon w,
+        int body,
+        int edge,
+        int accent
+    ) {
+
+        // 手枪枪身
+
+        roundRect(
+            c,
+            -52, -15,
+            52, 9,
+            5,
+            body
+        );
+
+        // 枪管
+
+        roundRect(
+            c,
+            12, -18,
+            57, -9,
+            3,
+            0xFF242A33
+        );
+
+        // 枪口
+
+        roundRect(
+            c,
+            49, -19,
+            61, -8,
+            2,
+            0xFF12171D
+        );
+
+        // 握把
+
+        Path grip = new Path();
+
+        grip.moveTo(-20, 7);
+        grip.lineTo(12, 7);
+        grip.lineTo(21, 43);
+        grip.lineTo(-12, 43);
+        grip.close();
+
+        fill(c, 0xFF303841);
+
+        c.drawPath(grip, paint);
+
+        // 弹匣
+
+        roundRect(
+            c,
+            -5, 19,
+            4, 40,
+            2,
+            0xFF171C22
+        );
+
+        // 击锤
+
+        roundRect(
+            c,
+            -47, -23,
+            -32, -14,
+            2,
+            0xFF151A20
+        );
+
+        // 瞄准器
+
+        fill(c, accent);
+
+        c.drawCircle(
+            35, -23, 3, paint
+        );
+
+        // 扳机护圈
+
+        stroke(c, 0xFF171C22, 3);
+
+        c.drawOval(
+            -13, -2,
+            12, 19,
+            paint
+        );
+
+        // 装饰
+
+        roundRect(
+            c,
+            -43, -8,
+            -23, -5,
+            1,
+            accent
+        );
+
+    }
+
+    // ==============================
+    // 刀具模型
+    // ==============================
+
+    void drawKnifeModel(
+        Canvas c,
+        Weapon w,
+        int body,
+        int edge,
+        int accent
+    ) {
+
+        // 刀柄
+
+        roundRect(
+            c,
+            -85, -9,
+            -34, 9,
+            6,
+            0xFF292E36
+        );
+
+        // 握柄纹路
+
+        stroke(c, accent, 2);
+
+        for(int i = 0; i < 4; i++) {
+
+            c.drawLine(
+                -78 + i * 10,
+                -7,
+                -70 + i * 10,
+                7,
+                paint
+            );
+
+        }
+
+        // 刀身
+
+        Path blade = new Path();
+
+        blade.moveTo(-35, -8);
+        blade.lineTo(47, -8);
+        blade.lineTo(91, 0);
+        blade.lineTo(47, 8);
+        blade.lineTo(-35, 8);
+
+        blade.close();
+
+        fill(c, body);
+
+        c.drawPath(blade, paint);
+
+        // 刀刃
+
+        stroke(c, 0xFFE4F4FF, 2);
+
+        c.drawLine(
+            -31, -5,
+            80, 0,
+            paint
+        );
+
+        // 护手
+
+        roundRect(
+            c,
+            -42, -15,
+            -32, 15,
+            3,
+            accent
+        );
+
+        // 装饰
+
+        if(w.style % 2 == 0) {
+
+            stroke(c, accent, 3);
+
+            c.drawLine(
+                10, -7,
+                50, 0,
+                paint
+            );
+
+        }
+
+    }
+
+    // ==============================
+    // 防弹衣模型
+    // ==============================
+
+    void drawArmorModel(
+        Canvas c,
+        Armor armor,
+        RectF box,
+        boolean selected
+    ) {
+
+        c.save();
+
+        float scale = Math.min(
+            box.width() / 110f,
+            box.height() / 130f
+        );
+
+        c.translate(
+            box.centerX(),
+            box.centerY()
+        );
+
+        c.scale(scale, scale);
+
+        int color = armor.color;
+
+        if(selected) {
+
+            stroke(c, CYAN, 4);
+
+            c.drawRoundRect(
+                -53, -63,
+                53, 63,
+                12, 12,
+                paint
+            );
+
+        }
+
+        // 左右肩带
+
+        roundRect(
+            c,
+            -35, -59,
+            -18, -32,
+            5,
+            0xFF303841
+        );
+
+        roundRect(
+            c,
+            18, -59,
+            35, -32,
+            5,
+            0xFF303841
+        );
+
+        // 主体
+
+        Path vest = new Path();
+
+        vest.moveTo(-35, -48);
+        vest.lineTo(35, -48);
+        vest.lineTo(46, -20);
+        vest.lineTo(38, 48);
+        vest.lineTo(-38, 48);
+        vest.lineTo(-46, -20);
+
+        vest.close();
+
+        fill(c, color);
+
+        c.drawPath(vest, paint);
+
+        // 防护板
+
+        roundRect(
+            c,
+            -27, -31,
+            27, 27,
+            7,
+            0xFF333E4B
+        );
+
+        // 防护板纹理
+
+        stroke(c, 0xFFB7C8D8, 2);
+
+        c.drawLine(
+            -20, -22,
+            20, -22,
+            paint
+        );
+
+        c.drawLine(
+            -20, -12,
+            20, -12,
+            paint
+        );
+
+        // 侧面弹药袋
+
+        roundRect(
+            c,
+            -42, 0,
+            -28, 28,
+            3,
+            0xFF252D36
+        );
+
+        roundRect(
+            c,
+            28, 0,
+            42, 28,
+            3,
+            0xFF252D36
+        );
+
+        // 腰带
+
+        roundRect(
+            c,
+            -40, 34,
+            40, 44,
+            3,
+            0xFF1B222B
+        );
+
+        // 品质标记
+
+        fill(c, weaponColor(
+            new Weapon(
+                armor.id + 1,
+                armor.name,
+                RIFLE,
+                armor.unlockRank
+            )
+        ));
+
+        c.drawCircle(
+            0, 0, 6, paint
+        );
+
+        c.restore();
+
+    }
+
+    // ==============================
+    // 人物模型
+    // ==============================
+
+    void drawCharacter(
+        Canvas c,
+        float x,
+        float y,
+        float size,
+        boolean enemy,
+        boolean player,
+        int role,
+        int health,
+        int armorValue
+    ) {
+
+        c.save();
+
+        c.translate(x, y);
+
+        float s = size / 50f;
+
+        c.scale(s, s);
+
+        int mainColor =
+            enemy ? RED : BLUE;
+
+        if(player) {
+
+            mainColor = 0xFF40E8B5;
+
+        }
+
+        // 地面阴影
+
+        fill(c, 0x55000000);
+
+        c.drawOval(
+            -29, 18,
+            29, 35,
+            paint
+        );
+
+        // 双腿
+
+        roundRect(
+            c,
+            -17, 4,
+            -6, 27,
+            5,
+            0xFF222A35
+        );
+
+        roundRect(
+            c,
+            6, 4,
+            17, 27,
+            5,
+            0xFF222A35
+        );
+
+        // 靴子
+
+        roundRect(
+            c,
+            -21, 21,
+            -5, 31,
+            4,
+            0xFF111820
+        );
+
+        roundRect(
+            c,
+            5, 21,
+            21, 31,
+            4,
+            0xFF111820
+        );
+
+        // 身体
+
+        fill(c, mainColor);
+
+        c.drawRoundRect(
+            -22, -16,
+            22, 17,
+            10, 10,
+            paint
+        );
+
+        // 防弹衣
+
+        int vestColor =
+            armorValue >= 120
+                ? 0xFFFFC342
+                : armorValue >= 70
+                    ? 0xFF399BDF
+                    : 0xFF75827C;
+
+        roundRect(
+            c,
+            -18, -12,
+            18, 13,
+            5,
+            vestColor
+        );
+
+        // 防弹衣胸前标记
+
+        fill(c, 0xFF202A35);
+
+        c.drawCircle(
+            0, -2, 4, paint
+        );
+
+        // 手臂
+
+        roundRect(
+            c,
+            -34, -12,
+            -22, 8,
+            5,
+            mainColor
+        );
+
+        roundRect(
+            c,
+            22, -12,
+            34, 8,
+            5,
+            mainColor
+        );
+
+        // 头部
+
+        fill(c, 0xFFFFC9A5);
+
+        c.drawCircle(
+            0, -28, 12, paint
+        );
+
+        // 头盔
+
+        fill(c, 0xFF333F4C);
+
+        c.drawArc(
+            -13, -42,
+            13, -21,
+            180, 180,
+            true,
+            paint
+        );
+
+        // 角色特殊标记
+
+        int roleColor = 0xFFFFFFFF;
+
+        switch(role) {
+
+            case 0:
+                roleColor = 0xFFFF8B43;
+                break;
+
+            case 1:
+                roleColor = 0xFFB86CFF;
+                break;
+
+            case 2:
+                roleColor = 0xFF4BA9FF;
+                break;
+
+            case 3:
+                roleColor = 0xFF45E5A3;
+                break;
+
+            case 4:
+                roleColor = 0xFFFF5050;
+                break;
+
+        }
+
+        fill(c, roleColor);
+
+        c.drawCircle(
+            0, 0, 4, paint
+        );
+
+        // 玩家标识
+
+        if(player) {
+
+            text(
+                c,
+                "YOU",
+                -16,
+                -49,
+                10,
+                0xFFFFFFFF
+            );
+
+        }
+
+        // 血条
+
+        fill(c, 0xFF333333);
+
+        c.drawRoundRect(
+            -26, -57,
+            26, -51,
+            3, 3,
+            paint
+        );
+
+        fill(c, 0xFF48E57D);
+
+        float hp = Math.max(
+            0,
+            Math.min(100, health)
+        );
+
+        c.drawRoundRect(
+            -26, -57,
+            -26 + 52 * hp / 100f,
+            -51,
+            3, 3,
+            paint
+        );
+
+        c.restore();
+
+    }
+
+    // ==============================
+    // 武器名称标签
+    // ==============================
+
+    void drawWeaponLabel(
+        Canvas c,
+        Weapon weapon,
+        float x,
+        float y
+    ) {
+
+        roundRect(
+            c,
+            x,
+            y,
+            x + 170,
+            y + 34,
+            7,
+            PANEL
+        );
+
+        text(
+            c,
+            weapon.name,
+            x + 9,
+            y + 23,
+            15,
+            weaponColor(weapon)
+        );
+
+    }
+
+    // ==============================
+    // 防具耐久显示
+    // ==============================
+
+    void drawArmorBar(
+        Canvas c,
+        float x,
+        float y,
+        float width,
+        int current,
+        int maximum
+    ) {
+
+        roundRect(
+            c,
+            x,
+            y,
+            x + width,
+            y + 12,
+            5,
+            0xFF343C49
+        );
+
+        float ratio =
+            maximum <= 0
+                ? 0
+                : Math.max(
+                    0,
+                    Math.min(
+                        1,
+                        current / (float)maximum
+                    )
+                );
+
+        int color =
+            ratio > 0.6f
+                ? 0xFF40C9FF
+                : ratio > 0.3f
+                    ? 0xFFFFC342
+                    : 0xFFFF5050;
+
+        if(ratio > 0) {
+
+            roundRect(
+                c,
+                x,
+                y,
+                x + width * ratio,
+                y + 12,
+                5,
+                color
+            );
+
+        }
+
+    }
+
+    // ==============================
+    // 武器评级标签
+    // ==============================
+
+    void drawGrade(
+        Canvas c,
+        Weapon w,
+        float x,
+        float y
+    ) {
+
+        int color =
+            COLORS[w.grade];
+
+        roundRect(
+            c,
+            x,
+            y,
+            x + 35,
+            y + 30,
+            7,
+            color
+        );
+
+        text(
+            c,
+            GRADES[w.grade],
+            x + 10,
+            y + 21,
+            17,
+            0xFFFFFFFF
+        );
+
+    }
+
+    // ==============================
+    // PART 2 END
+    // ==========================================
+
+    // ==========================================
+    // QZKING V3.0
+    // PART 3 START
+    // 游戏大厅、武器仓库、战术背包
+    // ==========================================
+
+    // ==============================
+    // 页面基础组件
+    // ==============================
+
+    LinearLayout createPage() {
+
+        LinearLayout root =
+            new LinearLayout(this);
 
         root.setOrientation(
             LinearLayout.VERTICAL
         );
 
-        root.setPadding(20,12,20,12);
+        root.setPadding(16, 12, 16, 12);
+
         root.setBackgroundColor(BG);
 
         return root;
     }
 
-    TextView label(String value,int size,int color){
+    TextView createLabel(
+        String value,
+        int size,
+        int color
+    ) {
 
-        TextView t=new TextView(this);
+        TextView t = new TextView(this);
 
         t.setText(value);
+
         t.setTextSize(size);
+
         t.setTextColor(color);
+
         t.setGravity(Gravity.CENTER);
-        t.setPadding(5,5,5,5);
+
+        t.setPadding(6, 8, 6, 8);
 
         return t;
     }
 
-    void button(LinearLayout root,
-                String value,Runnable action){
+    Button createButton(
+        String value,
+        Runnable action
+    ) {
 
-        Button b=new Button(this);
+        Button b = new Button(this);
 
         b.setText(value);
+
         b.setTextColor(Color.WHITE);
+
+        b.setTextSize(15);
 
         b.setBackgroundTintList(
             android.content.res.ColorStateList
                 .valueOf(PANEL)
         );
 
-        b.setOnClickListener(
-            v->action.run()
-        );
+        b.setOnClickListener(v -> action.run());
 
-        root.addView(b);
+        return b;
     }
 
+    void addButton(
+        LinearLayout root,
+        String value,
+        Runnable action
+    ) {
+
+        root.addView(
+            createButton(value, action),
+            new LinearLayout.LayoutParams(
+                -1, 55
+            )
+        );
+    }
+
+    void addSpace(
+        LinearLayout root,
+        int height
+    ) {
+
+        View space = new View(this);
+
+        root.addView(
+            space,
+            new LinearLayout.LayoutParams(
+                -1, height
+            )
+        );
+    }
+
+    // ==============================
     // 游戏大厅
+    // ==============================
 
-    void showMenu(){
+    void showMenu() {
 
-        if(game!=null){
-            game.active=false;
-            game=null;
+        if(game != null) {
+
+            game.active = false;
+
+            game = null;
         }
 
-        LinearLayout root=page();
+        LinearLayout root = createPage();
 
-        root.addView(
-            label("QZKING",36,CYAN)
+        TextView title = createLabel(
+            "QZKING",
+            36,
+            CYAN
         );
 
+        root.addView(title);
+
         root.addView(
-            label(
-                "竞技射击 · V2.0.1",
-                15,Color.WHITE
+            createLabel(
+                "TACTICAL COMBAT  V3.0",
+                13,
+                Color.LTGRAY
             )
         );
 
-        root.addView(
-            label(
-                RANKS[rank()]+" | 积分 "+points,
-                22,COLORS[rank()]
-            )
-        );
+        addSpace(root, 8);
 
-        LinearLayout content=
+        // 段位卡片
+
+        LinearLayout rankCard =
             new LinearLayout(this);
 
-        content.setOrientation(
-            LinearLayout.HORIZONTAL
+        rankCard.setOrientation(
+            LinearLayout.VERTICAL
         );
 
-        LinearLayout left=page();
-        LinearLayout right=page();
+        rankCard.setBackgroundColor(PANEL);
 
-        content.addView(
-            left,
-            new LinearLayout.LayoutParams(0,-1,1)
+        rankCard.addView(
+            createLabel(
+                rankName(),
+                27,
+                COLORS[rank()]
+            )
         );
 
-        content.addView(
-            right,
-            new LinearLayout.LayoutParams(0,-1,1)
+        rankCard.addView(
+            createLabel(
+                "当前积分：" + points +
+                "    下一段位还需：" +
+                nextRankPoints() + "分",
+                15,
+                Color.WHITE
+            )
         );
 
-        button(left,
-            "普通竞技 · 青铜—黄金",
-            ()->startGame(0)
+        root.addView(rankCard);
+
+        addSpace(root, 8);
+
+        // 统计数据
+
+        root.addView(
+            createLabel(
+                "胜利 " + totalWins +
+                "     失败 " + totalLosses +
+                "     击败 " + totalKills,
+                14,
+                Color.WHITE
+            )
         );
 
-        button(left,
-            "中级竞技 · 黄金—钻石",
-            ()->startGame(1)
+        addSpace(root, 10);
+
+        // 游戏模式
+
+        root.addView(
+            createLabel(
+                "选择游戏模式",
+                22,
+                Color.WHITE
+            )
         );
 
-        button(left,
-            "高级竞技 · 钻石—王者",
-            ()->startGame(2)
+        ScrollView scroll =
+            new ScrollView(this);
+
+        LinearLayout modes =
+            new LinearLayout(this);
+
+        modes.setOrientation(
+            LinearLayout.VERTICAL
         );
 
-        button(left,
-            "离线训练场",
-            ()->startGame(3)
+        scroll.addView(modes);
+
+        String[] descriptions = {
+
+            "单人挑战AI，逐关完成任务",
+
+            "蓝队5人 VS 红队5人，率先达到30次击败",
+
+            "5V5团队歼灭，采用回合制比赛",
+
+            "5V5狙击枪对决",
+
+            "5V5手枪对决",
+
+            "5V5刀具近战对决",
+
+            "无限时间，自由测试武器"
+        };
+
+        for(int i = 0;
+            i < MODE_NAMES.length;
+            i++) {
+
+            final int mode = i;
+
+            LinearLayout card =
+                new LinearLayout(this);
+
+            card.setOrientation(
+                LinearLayout.VERTICAL
+            );
+
+            card.setPadding(
+                10, 8, 10, 8
+            );
+
+            card.setBackgroundColor(
+                mode == selectedMode
+                    ? 0xFF29465E
+                    : PANEL
+            );
+
+            TextView name =
+                createLabel(
+                    MODE_NAMES[i],
+                    19,
+                    mode == selectedMode
+                        ? CYAN
+                        : Color.WHITE
+                );
+
+            TextView desc =
+                createLabel(
+                    descriptions[i],
+                    12,
+                    Color.LTGRAY
+                );
+
+            card.addView(name);
+            card.addView(desc);
+
+            card.setOnClickListener(v -> {
+
+                selectedMode = mode;
+
+                saveGame();
+
+                showMenu();
+            });
+
+            modes.addView(
+                card,
+                new LinearLayout.LayoutParams(
+                    -1, 85
+                )
+            );
+        }
+
+        root.addView(
+            scroll,
+            new LinearLayout.LayoutParams(
+                -1, 0, 1
+            )
         );
 
-        Weapon current=weapons.get(equipped);
+        addSpace(root, 8);
 
-        right.addView(
-            label(current.name,
-                18,COLORS[current.grade])
+        // 按钮区域
+
+        addButton(
+            root,
+            "开始游戏",
+            this::confirmStartGame
         );
 
-        right.addView(
-            new WeaponPreview(this,current),
-            new LinearLayout.LayoutParams(-1,0,1)
+        addButton(
+            root,
+            "战术背包",
+            this::showBackpack
         );
 
-        button(right,
-            "武器仓库 · "+weapons.size()+"种",
+        addButton(
+            root,
+            "武器仓库",
             this::showWeapons
         );
 
-        button(right,
-            "段位晋升说明",
-            this::showRanks
-        );
-
-        root.addView(
-            content,
-            new LinearLayout.LayoutParams(-1,0,1)
+        addButton(
+            root,
+            "防具装备",
+            this::showArmors
         );
 
         setContentView(root);
+
         immersive();
     }
 
-    // 段位晋升说明
+    // ==============================
+    // 竞技模式确认
+    // ==============================
 
-    void showRanks(){
+    void confirmStartGame() {
 
-        StringBuilder s=new StringBuilder();
+        if(selectedMode != MODE_TRAINING) {
 
-        for(int i=0;i<7;i++){
+            selectedTier = defaultTier();
 
-            s.append(RANKS[i])
-             .append("：")
-             .append(i*100)
-             .append("积分，解锁")
-             .append(GRADES[i])
-             .append("级武器\n");
+            if(!tierAllowed(selectedTier)) {
+
+                new AlertDialog.Builder(this)
+                    .setTitle("段位限制")
+                    .setMessage(
+                        "当前段位不能进入该竞技模式。"
+                    )
+                    .setPositiveButton("确定", null)
+                    .show();
+
+                return;
+            }
         }
 
-        s.append("\n段位不可手动选择。");
-        s.append("\n竞技胜利后获得积分。");
-        s.append("\n训练场不增加积分。");
+        String message =
+            "游戏模式：" +
+            MODE_NAMES[selectedMode] +
+            "\n当前段位：" +
+            rankName() +
+            "\n当前防具：" +
+            currentArmor().name +
+            "\n\n";
+
+        if(selectedMode == MODE_TEAM ||
+           selectedMode == MODE_ELIMINATION) {
+
+            message +=
+                "蓝队：你 + 4名AI队友\n" +
+                "红队：5名AI敌人";
+
+        } else if(selectedMode == MODE_TRAINING) {
+
+            message +=
+                "无限训练，不增加竞技积分";
+
+        } else {
+
+            message +=
+                "确认进入战场？";
+        }
 
         new AlertDialog.Builder(this)
-            .setTitle("自动段位晋升")
-            .setMessage(s.toString())
-            .setPositiveButton("确定",null)
+
+            .setTitle("进入战场")
+
+            .setMessage(message)
+
+            .setNegativeButton("取消", null)
+
+            .setPositiveButton(
+                "开始",
+                (d, w) -> startGame(selectedMode)
+            )
+
             .show();
     }
 
+    // ==============================
     // 武器预览组件
+    // ==============================
 
-    class WeaponPreview extends View{
-
-        Paint paint=new Paint(
-            Paint.ANTI_ALIAS_FLAG
-        );
+    class WeaponPreview extends View {
 
         Weapon weapon;
 
-        WeaponPreview(Context context,
-                      Weapon weapon){
+        boolean selected;
+
+        Paint previewPaint =
+            new Paint(
+                Paint.ANTI_ALIAS_FLAG
+            );
+
+        WeaponPreview(
+            Context context,
+            Weapon weapon
+        ) {
 
             super(context);
-            this.weapon=weapon;
+
+            this.weapon = weapon;
         }
 
         @Override
-        protected void onDraw(Canvas c){
+        protected void onDraw(Canvas c) {
 
             super.onDraw(c);
 
             c.drawColor(0xFF172234);
 
-            paint.setColor(0xFF26364A);
-            paint.setStrokeWidth(1);
+            float w = getWidth();
+            float h = getHeight();
 
-            for(int x=0;x<getWidth();x+=25){
+            previewPaint.setColor(0xFF26364A);
+
+            previewPaint.setStrokeWidth(1);
+
+            for(int x = 0; x < w; x += 25) {
 
                 c.drawLine(
-                    x,0,x,getHeight(),paint
+                    x, 0, x, h,
+                    previewPaint
                 );
             }
 
-            for(int y=0;y<getHeight();y+=25){
+            for(int y = 0; y < h; y += 25) {
 
                 c.drawLine(
-                    0,y,getWidth(),y,paint
+                    0, y, w, y,
+                    previewPaint
                 );
             }
 
-            float scale=Math.min(
-                getWidth()/205f,
-                getHeight()/85f
+            drawWeaponIcon(
+                c,
+                weapon,
+                new RectF(
+                    5,
+                    5,
+                    w - 5,
+                    h - 5
+                ),
+                selected
             );
-
-            drawWeapon(
-                c,paint,weapon,
-                getWidth()*0.38f,
-                getHeight()*0.48f,
-                scale,-8
-            );
-
-            if(weapon.grade>=5){
-
-                postInvalidateDelayed(40);
-            }
         }
     }
 
+    // ==============================
     // 武器仓库
+    // ==============================
 
-    void showWeapons(){
+    void showWeapons() {
 
-        LinearLayout root=page();
+        LinearLayout root =
+            createPage();
 
         root.addView(
-            label(
-                "武器仓库 · "+weapons.size()+"种",
-                24,CYAN
+            createLabel(
+                "武器仓库",
+                28,
+                CYAN
             )
         );
 
-        String[] types={
-            "全部武器",
-            "狙击枪",
+        root.addView(
+            createLabel(
+                "共200种武器",
+                14,
+                Color.WHITE
+            )
+        );
+
+        // 武器分类
+
+        String[] types = {
+            "全部",
             "突击步枪",
+            "狙击枪",
             "手枪",
             "刀具"
         };
 
-        Spinner filter=new Spinner(this);
+        Spinner filter =
+            new Spinner(this);
 
-        filter.setAdapter(
+        ArrayAdapter<String> adapter =
             new ArrayAdapter<>(
                 this,
                 android.R.layout
                     .simple_spinner_dropdown_item,
                 types
-            )
-        );
+            );
+
+        filter.setAdapter(adapter);
 
         root.addView(filter);
 
-        ScrollView scroll=new ScrollView(this);
+        // 武器列表
 
-        LinearLayout list=new LinearLayout(this);
+        ScrollView scroll =
+            new ScrollView(this);
+
+        LinearLayout list =
+            new LinearLayout(this);
 
         list.setOrientation(
             LinearLayout.VERTICAL
@@ -871,16 +2764,20 @@ public class MainActivity extends Activity {
 
         root.addView(
             scroll,
-            new LinearLayout.LayoutParams(-1,0,1)
+            new LinearLayout.LayoutParams(
+                -1, 0, 1
+            )
         );
 
         filter.setOnItemSelectedListener(
-            new AdapterView.OnItemSelectedListener(){
+
+            new AdapterView.OnItemSelectedListener() {
 
                 @Override
                 public void onNothingSelected(
                     AdapterView<?> parent
-                ){}
+                ) {
+                }
 
                 @Override
                 public void onItemSelected(
@@ -888,78 +2785,33 @@ public class MainActivity extends Activity {
                     View view,
                     int position,
                     long id
-                ){
+                ) {
 
                     list.removeAllViews();
 
-                    for(int i=0;
-                        i<weapons.size();i++){
+                    for(int i = 0;
+                        i < weapons.size();
+                        i++) {
 
-                        Weapon w=weapons.get(i);
+                        Weapon w = weapons.get(i);
 
-                        if(position!=0 &&
-                           w.type!=position-1){
+                        if(position != 0 &&
+                           w.type != SLOT_TYPES[position - 1]) {
 
                             continue;
                         }
 
-                        final int index=i;
-
-                        LinearLayout row=
-                            new LinearLayout(
-                                MainActivity.this
-                            );
-
-                        row.setOrientation(
-                            LinearLayout.HORIZONTAL
+                        addWeaponRow(
+                            list,
+                            i
                         );
-
-                        row.setPadding(5,5,5,5);
-
-                        row.addView(
-                            new WeaponPreview(
-                                MainActivity.this,w
-                            ),
-                            new LinearLayout.LayoutParams(
-                                210,95
-                            )
-                        );
-
-                        TextView info=label(
-                            "["+GRADES[w.grade]+"] "+
-                            w.name+
-                            "\n"+w.typeName()+
-                            " · "+QUALITY[w.grade]+
-                            "\n"+
-                            (
-                                equipped==i
-                                ? "已装备"
-                                : w.grade<=rank()
-                                ? "可装备"
-                                : "未解锁"
-                            ),
-                            15,
-                            COLORS[w.grade]
-                        );
-
-                        row.addView(
-                            info,
-                            new LinearLayout.LayoutParams(
-                                0,95,1
-                            )
-                        );
-
-                        row.setOnClickListener(
-                            v->weaponDetails(index)
-                        );
-
-                        list.addView(row);
                     }
                 }
             }
         );
 
-        button(root,
+        addButton(
+            root,
             "返回大厅",
             this::showMenu
         );
@@ -967,1533 +2819,692 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
 
-    // 武器详情
+    // ==============================
+    // 武器列表单行
+    // ==============================
 
-    void weaponDetails(int index){
+    void addWeaponRow(
+        LinearLayout list,
+        int index
+    ) {
 
-        Weapon w=weapons.get(index);
+        Weapon w = weapons.get(index);
 
-        LinearLayout panel=page();
+        LinearLayout row =
+            new LinearLayout(this);
 
-        panel.addView(
-            new WeaponPreview(this,w),
-            new LinearLayout.LayoutParams(-1,180)
+        row.setOrientation(
+            LinearLayout.HORIZONTAL
         );
 
-        panel.addView(
-            label(
-                "等级："+GRADES[w.grade]+
-                "\n品质："+QUALITY[w.grade]+
-                "\n游戏伤害："+w.damage+
-                "\n弹匣："+(
-                    w.type==3
-                    ? "无需弹药"
-                    : String.valueOf(w.magazine)
-                )+
-                "\n解锁段位："+RANKS[w.grade],
-                17,Color.WHITE
+        row.setPadding(5, 6, 5, 6);
+
+        row.setBackgroundColor(
+            index % 2 == 0
+                ? PANEL
+                : BG
+        );
+
+        WeaponPreview preview =
+            new WeaponPreview(this, w);
+
+        row.addView(
+            preview,
+            new LinearLayout.LayoutParams(
+                145, 85
             )
         );
 
-        AlertDialog.Builder d=
+        LinearLayout info =
+            new LinearLayout(this);
+
+        info.setOrientation(
+            LinearLayout.VERTICAL
+        );
+
+        info.setPadding(8, 3, 3, 3);
+
+        info.addView(
+            createLabel(
+                w.name,
+                14,
+                COLORS[w.grade]
+            )
+        );
+
+        info.addView(
+            createLabel(
+                w.typeName() +
+                "  |  " +
+                GRADES[w.grade] +
+                "级",
+                12,
+                Color.WHITE
+            )
+        );
+
+        String status =
+            w.unlocked()
+                ? "已解锁"
+                : "需要" +
+                    RANKS[w.grade] +
+                    "段位";
+
+        info.addView(
+            createLabel(
+                status,
+                12,
+                w.unlocked()
+                    ? 0xFF4BE28B
+                    : 0xFFFF7777
+            )
+        );
+
+        row.addView(
+            info,
+            new LinearLayout.LayoutParams(
+                0, -1, 1
+            )
+        );
+
+        row.setOnClickListener(v -> {
+
+            showWeaponDetails(index);
+        });
+
+        list.addView(
+            row,
+            new LinearLayout.LayoutParams(
+                -1, 100
+            )
+        );
+    }
+
+    // ==============================
+    // 武器详情
+    // ==============================
+
+    void showWeaponDetails(int index) {
+
+        Weapon w = weapons.get(index);
+
+        LinearLayout panel =
+            new LinearLayout(this);
+
+        panel.setOrientation(
+            LinearLayout.VERTICAL
+        );
+
+        panel.addView(
+            new WeaponPreview(this, w),
+            new LinearLayout.LayoutParams(
+                -1, 180
+            )
+        );
+
+        panel.addView(
+            createLabel(
+                "武器：" + w.name +
+                "\n类型：" + w.typeName() +
+                "\n品质：" + QUALITY[w.grade] +
+                "\n评级：" + GRADES[w.grade] +
+                "\n伤害：" + w.damage +
+                "\n弹匣容量：" +
+                (
+                    w.type == KNIFE
+                        ? "无限"
+                        : w.magazine
+                ) +
+                "\n射击间隔：" +
+                w.interval + "ms",
+                15,
+                Color.WHITE
+            )
+        );
+
+        AlertDialog.Builder dialog =
             new AlertDialog.Builder(this);
 
-        d.setTitle(w.name);
-        d.setView(panel);
+        dialog.setTitle(w.name);
 
-        if(w.grade<=rank()){
+        dialog.setView(panel);
 
-            d.setPositiveButton(
-                "装备",
-                (dialog,which)->{
+        if(w.unlocked()) {
 
-                    equipped=index;
-                    saveGame();
+            dialog.setPositiveButton(
+                "装备到背包",
+                (d, which) -> {
+
+                    equipWeapon(index);
+
+                    Toast.makeText(
+                        this,
+                        "已装备：" + w.name,
+                        Toast.LENGTH_SHORT
+                    ).show();
+
                     showWeapons();
                 }
             );
 
-        }else{
+        } else {
 
-            d.setMessage(
-                "尚未解锁，需要达到"+
-                RANKS[w.grade]+"段位。"
+            dialog.setMessage(
+                "达到" +
+                RANKS[w.grade] +
+                "段位后解锁。"
             );
         }
 
-        d.setNegativeButton("关闭",null);
-        d.show();
-    }
-
-    // 竞技模式准入限制
-
-    void startGame(int mode){
-
-        int r=rank();
-
-        boolean allowed=
-            mode==3 ||
-            (mode==0 && r<=2) ||
-            (mode==1 && r>=2 && r<=4) ||
-            (mode==2 && r>=4);
-
-        if(!allowed){
-
-            new AlertDialog.Builder(this)
-                .setTitle("竞技模式未开放")
-                .setMessage(
-                    "当前段位不符合该模式要求。"
-                )
-                .setPositiveButton("确定",null)
-                .show();
-
-            return;
-        }
-
-        if(game!=null){
-
-            game.active=false;
-        }
-
-        game=new GameView(this,mode);
-
-        setContentView(game);
-        immersive();
-    }
-
-    // PART 2 END
-
-    
-    // PART 3 START
-
-    // 机器人敌人
-
-    class Enemy {
-
-        float x,y;
-        int hp=100;
-        long attack=0;
-
-        Enemy(float x,float y){
-
-            this.x=x;
-            this.y=y;
-        }
-    }
-
-    // 特效粒子
-
-    class Particle {
-
-        float x,y,vx,vy,life;
-        int color;
-
-        Particle(float x,float y,
-                 float vx,float vy,
-                 int color){
-
-            this.x=x;
-            this.y=y;
-            this.vx=vx;
-            this.vy=vy;
-            this.color=color;
-
-            life=0.35f;
-        }
-    }
-
-    // 游戏战斗引擎
-
-    class GameView extends View {
-
-        Paint p=new Paint(
-            Paint.ANTI_ALIAS_FLAG
+        dialog.setNegativeButton(
+            "关闭",
+            null
         );
 
-        Random random=new Random();
+        dialog.show();
+    }
 
-        ArrayList<Enemy> enemies=
-            new ArrayList<>();
+    // ==============================
+    // 战术背包
+    // ==============================
 
-        ArrayList<RectF> walls=
-            new ArrayList<>();
+    void showBackpack() {
 
-        ArrayList<Particle> particles=
-            new ArrayList<>();
+        validateLoadout();
 
-        Weapon weapon;
+        LinearLayout root =
+            createPage();
 
-        int mode;
-        int hp=100;
-        int kills=0;
-        int ammo;
-        int targetKills;
+        root.addView(
+            createLabel(
+                "战术背包",
+                29,
+                CYAN
+            )
+        );
 
-        float px=640;
-        float py=360;
+        root.addView(
+            createLabel(
+                "四个武器槽位 · 同时携带",
+                14,
+                Color.WHITE
+            )
+        );
 
-        float aimX=900;
-        float aimY=360;
+        // 四个武器槽
 
-        float joyX=0;
-        float joyY=0;
+        ScrollView scroll =
+            new ScrollView(this);
 
-        float shotX;
-        float shotY;
+        LinearLayout content =
+            new LinearLayout(this);
 
-        int movePointer=-1;
-        int aimPointer=-1;
+        content.setOrientation(
+            LinearLayout.VERTICAL
+        );
 
-        boolean active=true;
-        boolean firing=false;
-        boolean reloading=false;
-        boolean paused=false;
+        scroll.addView(content);
 
-        long reloadUntil;
-        long lastShot;
-        long lastFrame;
-        long flashUntil;
-        long startTime;
-        long pauseTime;
+        root.addView(
+            scroll,
+            new LinearLayout.LayoutParams(
+                -1, 0, 1
+            )
+        );
 
-        GameView(Context context,int mode){
+        for(int slot = 0;
+            slot < 4;
+            slot++) {
+
+            final int currentSlot = slot;
+
+            Weapon w =
+                getSlotWeapon(slot);
+
+            LinearLayout card =
+                new LinearLayout(this);
+
+            card.setOrientation(
+                LinearLayout.VERTICAL
+            );
+
+            card.setPadding(
+                10, 8, 10, 8
+            );
+
+            card.setBackgroundColor(
+                PANEL
+            );
+
+            card.addView(
+                createLabel(
+                    (slot + 1) +
+                    "号槽 · " +
+                    SLOT_NAMES[slot],
+                    19,
+                    CYAN
+                )
+            );
+
+            WeaponPreview preview =
+                new WeaponPreview(this, w);
+
+            card.addView(
+                preview,
+                new LinearLayout.LayoutParams(
+                    -1, 125
+                )
+            );
+
+            card.addView(
+                createLabel(
+                    w.name +
+                    "\n评级：" +
+                    GRADES[w.grade] +
+                    "\n伤害：" +
+                    w.damage,
+                    14,
+                    COLORS[w.grade]
+                )
+            );
+
+            Button change =
+                createButton(
+                    "更换" + SLOT_NAMES[slot],
+                    () -> showSlotWeapons(
+                        currentSlot
+                    )
+                );
+
+            card.addView(
+                change,
+                new LinearLayout.LayoutParams(
+                    -1, 50
+                )
+            );
+
+            content.addView(
+                card,
+                new LinearLayout.LayoutParams(
+                    -1, -2
+                )
+            );
+
+            addSpace(content, 8);
+        }
+
+        // 防具信息
+
+        root.addView(
+            createLabel(
+                "当前防具：" +
+                currentArmor().name,
+                18,
+                COLORS[armorIndex + 1]
+            )
+        );
+
+        addButton(
+            root,
+            "更换防弹衣",
+            this::showArmors
+        );
+
+        addButton(
+            root,
+            "返回大厅",
+            this::showMenu
+        );
+
+        setContentView(root);
+    }
+
+    // ==============================
+    // 单个槽位武器选择
+    // ==============================
+
+    void showSlotWeapons(int slot) {
+
+        int type = SLOT_TYPES[slot];
+
+        LinearLayout list =
+            new LinearLayout(this);
+
+        list.setOrientation(
+            LinearLayout.VERTICAL
+        );
+
+        ScrollView scroll =
+            new ScrollView(this);
+
+        scroll.addView(list);
+
+        for(int i = 0;
+            i < weapons.size();
+            i++) {
+
+            Weapon w = weapons.get(i);
+
+            if(w.type != type) {
+                continue;
+            }
+
+            final int index = i;
+
+            Button b =
+                createButton(
+                    w.name +
+                    "  [" +
+                    GRADES[w.grade] +
+                    "]",
+                    () -> {
+
+                        if(!equipWeapon(index)) {
+
+                            Toast.makeText(
+                                this,
+                                "尚未解锁该武器",
+                                Toast.LENGTH_SHORT
+                            ).show();
+
+                            return;
+                        }
+
+                        showBackpack();
+                    }
+                );
+
+            b.setEnabled(
+                w.unlocked()
+            );
+
+            list.addView(
+                b,
+                new LinearLayout.LayoutParams(
+                    -1, 52
+                )
+            );
+        }
+
+        new AlertDialog.Builder(this)
+
+            .setTitle(
+                "选择" + SLOT_NAMES[slot]
+            )
+
+            .setView(scroll)
+
+            .setNegativeButton(
+                "关闭",
+                null
+            )
+
+            .show();
+    }
+
+    // ==============================
+    // 防具选择界面
+    // ==============================
+
+    void showArmors() {
+
+        LinearLayout root =
+            createPage();
+
+        root.addView(
+            createLabel(
+                "防具装备",
+                29,
+                CYAN
+            )
+        );
+
+        root.addView(
+            createLabel(
+                "选择适合你的防护装备",
+                14,
+                Color.WHITE
+            )
+        );
+
+        ScrollView scroll =
+            new ScrollView(this);
+
+        LinearLayout content =
+            new LinearLayout(this);
+
+        content.setOrientation(
+            LinearLayout.VERTICAL
+        );
+
+        scroll.addView(content);
+
+        root.addView(
+            scroll,
+            new LinearLayout.LayoutParams(
+                -1, 0, 1
+            )
+        );
+
+        for(int i = 0;
+            i < armors.size();
+            i++) {
+
+            final int index = i;
+
+            Armor armor = armors.get(i);
+
+            LinearLayout card =
+                new LinearLayout(this);
+
+            card.setOrientation(
+                LinearLayout.VERTICAL
+            );
+
+            card.setPadding(
+                12, 10, 12, 10
+            );
+
+            card.setBackgroundColor(
+                PANEL
+            );
+
+            card.addView(
+                createLabel(
+                    armor.name,
+                    21,
+                    armor.color
+                )
+            );
+
+            // 防弹衣模型
+
+            ArmorPreview preview =
+                new ArmorPreview(
+                    this,
+                    armor,
+                    armorIndex == i
+                );
+
+            card.addView(
+                preview,
+                new LinearLayout.LayoutParams(
+                    -1, 160
+                )
+            );
+
+            card.addView(
+                createLabel(
+                    "护甲值：" +
+                    armor.durability +
+                    "\n伤害减免：" +
+                    (int)(
+                        armor.reduction * 100
+                    ) +
+                    "%\n解锁段位：" +
+                    RANKS[armor.unlockRank],
+                    15,
+                    Color.WHITE
+                )
+            );
+
+            Button equip =
+                createButton(
+                    armorIndex == i
+                        ? "当前装备"
+                        : "装备防弹衣",
+                    () -> {
+
+                        if(!equipArmor(index)) {
+
+                            Toast.makeText(
+                                this,
+                                "段位不足，无法解锁",
+                                Toast.LENGTH_SHORT
+                            ).show();
+
+                            return;
+                        }
+
+                        Toast.makeText(
+                            this,
+                            "已装备" + armor.name,
+                            Toast.LENGTH_SHORT
+                        ).show();
+
+                        showArmors();
+                    }
+                );
+
+            equip.setEnabled(
+                armor.unlocked()
+            );
+
+            card.addView(equip);
+
+            content.addView(
+                card,
+                new LinearLayout.LayoutParams(
+                    -1, -2
+                )
+            );
+
+            addSpace(content, 10);
+        }
+
+        addButton(
+            root,
+            "返回大厅",
+            this::showMenu
+        );
+
+        setContentView(root);
+    }
+
+    // ==============================
+    // 防具预览
+    // ==============================
+
+    class ArmorPreview extends View {
+
+        Armor armor;
+
+        boolean selected;
+
+        ArmorPreview(
+            Context context,
+            Armor armor,
+            boolean selected
+        ) {
 
             super(context);
 
-            this.mode=mode;
+            this.armor = armor;
 
-            weapon=weapons.get(equipped);
-
-            ammo=weapon.magazine;
-
-            targetKills=
-                mode==3
-                ?999999
-                :10+mode*5;
-
-            startTime=
-                SystemClock.elapsedRealtime();
-
-            createMap();
-
-            for(int i=0;
-                i<5+Math.min(mode,2);i++){
-
-                spawn();
-            }
+            this.selected = selected;
         }
-
-        // 创建竞技地图
-
-        void createMap(){
-
-            walls.clear();
-
-            walls.add(
-                new RectF(220,160,370,230)
-            );
-
-            walls.add(
-                new RectF(900,160,1050,230)
-            );
-
-            walls.add(
-                new RectF(220,490,370,560)
-            );
-
-            walls.add(
-                new RectF(900,490,1050,560)
-            );
-
-            walls.add(
-                new RectF(570,80,710,145)
-            );
-
-            walls.add(
-                new RectF(570,575,710,640)
-            );
-        }
-
-        // 计算距离
-
-        float dist(float x1,float y1,
-                   float x2,float y2){
-
-            return (float)Math.hypot(
-                x2-x1,y2-y1
-            );
-        }
-
-        // 地图碰撞检测
-
-        boolean blocked(float x,float y,float r){
-
-            if(x<r || x>1280-r ||
-               y<r || y>720-r){
-
-                return true;
-            }
-
-            for(RectF wall:walls){
-
-                if(x+r>wall.left &&
-                   x-r<wall.right &&
-                   y+r>wall.top &&
-                   y-r<wall.bottom){
-
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        // 掩体遮挡检测
-
-        boolean clearLine(
-            float x1,float y1,
-            float x2,float y2){
-
-            int steps=Math.max(
-                1,
-                (int)(dist(x1,y1,x2,y2)/6)
-            );
-
-            for(int i=0;i<=steps;i++){
-
-                float t=i/(float)steps;
-
-                float x=x1+(x2-x1)*t;
-                float y=y1+(y2-y1)*t;
-
-                for(RectF wall:walls){
-
-                    if(wall.contains(x,y)){
-
-                        return false;
-                    }
-                }
-            }
-
-            return true;
-        }
-
-        // 随机生成机器人
-
-        void spawn(){
-
-            for(int i=0;i<100;i++){
-
-                float x=
-                    40+random.nextFloat()*1200;
-
-                float y=
-                    40+random.nextFloat()*640;
-
-                if(dist(x,y,px,py)>260 &&
-                   !blocked(x,y,20)){
-
-                    boolean overlap=false;
-
-                    for(Enemy e:enemies){
-
-                        if(dist(x,y,e.x,e.y)<45){
-
-                            overlap=true;
-                            break;
-                        }
-                    }
-
-                    if(!overlap){
-
-                        enemies.add(
-                            new Enemy(x,y)
-                        );
-
-                        return;
-                    }
-                }
-            }
-        }
-
-        // 创建粒子特效
-
-        void burst(float x,float y,
-                   int color,int count){
-
-            for(int i=0;i<count;i++){
-
-                if(particles.size()>=300){
-
-                    break;
-                }
-
-                float angle=
-                    random.nextFloat()*6.28318f;
-
-                float speed=
-                    30+random.nextFloat()*130;
-
-                particles.add(
-                    new Particle(
-                        x,y,
-                        (float)Math.cos(angle)*speed,
-                        (float)Math.sin(angle)*speed,
-                        color
-                    )
-                );
-            }
-        }
-
-        // 自动换弹
-
-        void autoReload(long now){
-
-            if(weapon.type==3 ||
-               reloading ||
-               ammo>0){
-
-                return;
-            }
-
-            reloading=true;
-
-            reloadUntil=
-                now+weapon.reloadTime;
-        }
-
-        // 射击系统
-
-        void shoot(long now){
-
-            if(reloading ||
-               now-lastShot<weapon.interval){
-
-                return;
-            }
-
-            boolean melee=weapon.type==3;
-
-            if(!melee && ammo<=0){
-
-                autoReload(now);
-
-                return;
-            }
-
-            lastShot=now;
-
-            if(!melee){
-
-                ammo--;
-            }
-
-            float dx=aimX-px;
-            float dy=aimY-py;
-
-            float len=(float)Math.hypot(dx,dy);
-
-            if(len<1){
-
-                dx=1;
-                dy=0;
-                len=1;
-            }
-
-            dx/=len;
-            dy/=len;
-
-            // 计算虚拟弹道终点
-
-            float nearest=weapon.range;
-
-            for(float d=5;d<nearest;d+=5){
-
-                float sx=px+dx*d;
-                float sy=py+dy*d;
-
-                if(blocked(sx,sy,1)){
-
-                    nearest=d;
-
-                    break;
-                }
-            }
-
-            Enemy hit=null;
-
-            for(Enemy e:enemies){
-
-                float ex=e.x-px;
-                float ey=e.y-py;
-
-                float along=ex*dx+ey*dy;
-
-                float side=Math.abs(
-                    ex*dy-ey*dx
-                );
-
-                if(along>0 &&
-                   along<nearest &&
-                   side<(melee?45:24) &&
-                   dist(px,py,e.x,e.y)
-                       <=weapon.range &&
-                   clearLine(px,py,e.x,e.y)){
-
-                    hit=e;
-
-                    nearest=along;
-                }
-            }
-
-            shotX=px+dx*nearest;
-            shotY=py+dy*nearest;
-
-            // 命中机器人
-
-            if(hit!=null){
-
-                hit.hp-=weapon.damage;
-
-                burst(
-                    hit.x,
-                    hit.y,
-                    0xFFFFB040,
-                    8
-                );
-
-                if(hit.hp<=0){
-
-                    burst(
-                        hit.x,
-                        hit.y,
-                        0xFFFF7040,
-                        20
-                    );
-
-                    enemies.remove(hit);
-
-                    kills++;
-
-                    spawn();
-                }
-            }
-
-            // 枪口闪光
-
-            if(!melee){
-
-                burst(
-                    px+dx*45,
-                    py+dy*45,
-                    0xFFFFD76A,
-                    6
-                );
-            }
-
-            flashUntil=now+70;
-
-            // 最后一发子弹射出后立即换弹
-
-            if(!melee && ammo<=0){
-
-                autoReload(now);
-            }
-        }
-
-        // 游戏状态更新
-
-        void update(long now,float dt){
-
-            if(!active || paused){
-
-                return;
-            }
-
-            // 玩家移动
-
-            float nx=px+joyX*250*dt;
-            float ny=py+joyY*250*dt;
-
-            if(!blocked(nx,py,20)){
-
-                px=nx;
-            }
-
-            if(!blocked(px,ny,20)){
-
-                py=ny;
-            }
-
-            // 自动完成换弹
-
-            if(reloading && now>=reloadUntil){
-
-                ammo=weapon.magazine;
-
-                reloading=false;
-            }
-
-            // 持续射击
-
-            if(firing){
-
-                shoot(now);
-            }
-
-            // 机器人AI
-
-            for(Enemy e:enemies){
-
-                float d=dist(
-                    e.x,e.y,px,py
-                );
-
-                if(d>40){
-
-                    float speed=
-                        75+Math.min(mode,2)*25;
-
-                    float dx=
-                        (px-e.x)/d*speed*dt;
-
-                    float dy=
-                        (py-e.y)/d*speed*dt;
-
-                    if(!blocked(
-                        e.x+dx,e.y,17
-                    )){
-
-                        e.x+=dx;
-                    }
-
-                    if(!blocked(
-                        e.x,e.y+dy,17
-                    )){
-
-                        e.y+=dy;
-                    }
-                }
-
-                // 训练场不会受到伤害
-
-                if(mode!=3 &&
-                   d<160 &&
-                   clearLine(
-                       e.x,e.y,px,py
-                   ) &&
-                   now-e.attack>850){
-
-                    e.attack=now;
-
-                    hp-=3+mode*2;
-
-                    burst(
-                        px,py,
-                        0xFFFF5050,
-                        5
-                    );
-                }
-            }
-
-            // 更新粒子动画
-
-            Iterator<Particle> iterator=
-                particles.iterator();
-
-            while(iterator.hasNext()){
-
-                Particle a=iterator.next();
-
-                a.x+=a.vx*dt;
-                a.y+=a.vy*dt;
-
-                a.life-=dt;
-
-                if(a.life<=0){
-
-                    iterator.remove();
-                }
-            }
-
-            // 保持机器人数量
-
-            if(enemies.size()<
-               5+Math.min(mode,2)){
-
-                spawn();
-            }
-
-            // 判断竞技胜负
-
-            if(kills>=targetKills){
-
-                finishMatch(true);
-
-            }else if(hp<=0){
-
-                finishMatch(false);
-
-            }else if(
-                mode!=3 &&
-                now-startTime>=180000
-            ){
-
-                finishMatch(false);
-            }
-        }
-
-        // PART 3 END
-
-        // PART 4 START
-
-        // 人物模型绘制
-
-        void drawSoldier(
-            Canvas c,
-            float x,float y,
-            float angle,
-            boolean player
-        ){
-
-            c.save();
-            c.translate(x,y);
-            c.rotate(angle);
-
-            int armor=player
-                ?0xFF286A91
-                :0xFF963E42;
-
-            int light=player
-                ?0xFF55DFFF
-                :0xFFFF6565;
-
-            p.setColor(0x55000000);
-
-            c.drawOval(
-                new RectF(-23,-17,24,23),p
-            );
-
-            // 双腿
-
-            box(c,p,-21,-14,-7,-4,
-                0xFF202A38);
-
-            box(c,p,-21,4,-7,14,
-                0xFF202A38);
-
-            // 身体装甲
-
-            box(c,p,-13,-15,13,15,armor);
-
-            box(c,p,-10,-10,10,10,
-                0xFF354659);
-
-            // 肩部
-
-            box(c,p,-9,-23,8,-13,armor);
-
-            box(c,p,-9,13,8,23,armor);
-
-            // 手臂
-
-            box(c,p,5,-20,25,-12,
-                0xFF354659);
-
-            box(c,p,5,12,25,20,
-                0xFF354659);
-
-            // 头盔
-
-            p.setColor(0xFF17212E);
-
-            c.drawCircle(6,0,11,p);
-
-            p.setColor(armor);
-
-            c.drawCircle(7,0,9,p);
-
-            // 面罩
-
-            box(c,p,10,-7,16,7,light);
-
-            box(c,p,-12,-6,-8,6,light);
-
-            // 绘制当前装备
-
-            if(player){
-
-                drawWeapon(
-                    c,p,weapon,
-                    20,0,
-                    0.42f,0
-                );
-
-            }else{
-
-                box(c,p,19,-5,36,5,
-                    0xFF202832);
-
-                box(c,p,34,-2,44,2,
-                    0xFF68788A);
-
-                box(c,p,21,-4,29,-2,
-                    light);
-            }
-
-            c.restore();
-        }
-
-        // 文字绘制
-
-        void text(
-            Canvas c,String s,
-            float x,float y,
-            float size,int color
-        ){
-
-            p.setColor(color);
-            p.setTextSize(size);
-            p.setStyle(Paint.Style.FILL);
-            p.setTextAlign(Paint.Align.LEFT);
-
-            c.drawText(s,x,y,p);
-        }
-
-        // 地图绘制
-
-        void drawMap(Canvas c){
-
-            c.drawColor(0xFF1B2937);
-
-            p.setColor(0xFF263849);
-            p.setStrokeWidth(1);
-
-            for(int x=0;x<1280;x+=40){
-
-                c.drawLine(x,0,x,720,p);
-            }
-
-            for(int y=0;y<720;y+=40){
-
-                c.drawLine(0,y,1280,y,p);
-            }
-
-            p.setColor(0xFF354A5E);
-            p.setStrokeWidth(4);
-
-            c.drawLine(640,0,640,720,p);
-
-            p.setStyle(Paint.Style.STROKE);
-
-            c.drawCircle(640,360,100,p);
-
-            p.setStyle(Paint.Style.FILL);
-
-            for(RectF wall:walls){
-
-                p.setColor(0x66000000);
-
-                c.drawRoundRect(
-                    new RectF(
-                        wall.left+8,
-                        wall.top+8,
-                        wall.right+8,
-                        wall.bottom+8
-                    ),
-                    5,5,p
-                );
-
-                p.setColor(0xFF45566A);
-
-                c.drawRoundRect(
-                    wall,5,5,p
-                );
-
-                box(c,p,
-                    wall.left+5,
-                    wall.top+5,
-                    wall.right-5,
-                    wall.top+12,
-                    0xFF71869A
-                );
-
-                for(float x=wall.left+12;
-                    x<wall.right-8;x+=16){
-
-                    box(c,p,
-                        x,wall.top+17,
-                        x+5,wall.bottom-8,
-                        0xFF344354
-                    );
-                }
-
-                box(c,p,
-                    wall.left,
-                    wall.bottom-5,
-                    wall.right,
-                    wall.bottom,
-                    0xFFD2A844
-                );
-            }
-        }
-
-        // 游戏画面
 
         @Override
-        protected void onDraw(Canvas c){
+        protected void onDraw(Canvas c) {
 
             super.onDraw(c);
 
-            long now=
-                SystemClock.elapsedRealtime();
+            c.drawColor(0xFF172234);
 
-            float dt=lastFrame==0
-                ?0
-                :Math.min(
-                    0.05f,
-                    (now-lastFrame)/1000f
-                );
-
-            lastFrame=now;
-
-            update(now,dt);
-
-            c.save();
-
-            c.scale(
-                getWidth()/1280f,
-                getHeight()/720f
-            );
-
-            drawMap(c);
-
-            // 绘制敌人
-
-            for(Enemy e:enemies){
-
-                float angle=
-                    (float)Math.toDegrees(
-                        Math.atan2(
-                            py-e.y,
-                            px-e.x
-                        )
-                    );
-
-                drawSoldier(
-                    c,e.x,e.y,
-                    angle,false
-                );
-
-                box(c,p,
-                    e.x-24,e.y-34,
-                    e.x+24,e.y-28,
-                    0xFF111822
-                );
-
-                box(c,p,
-                    e.x-24,e.y-34,
-                    e.x-24+
-                    48*Math.max(0,e.hp)/100f,
-                    e.y-28,
-                    0xFF45D977
-                );
-            }
-
-            float angle=
-                (float)Math.toDegrees(
-                    Math.atan2(
-                        aimY-py,
-                        aimX-px
-                    )
-                );
-
-            drawSoldier(
-                c,px,py,angle,true
-            );
-
-            // 射击与近战特效
-
-            if(now<flashUntil){
-
-                if(weapon.type!=3){
-
-                    p.setColor(0x55FFD76A);
-                    p.setStrokeWidth(9);
-
-                    c.drawLine(
-                        px,py,shotX,shotY,p
-                    );
-
-                    p.setColor(
-                        COLORS[weapon.grade]
-                    );
-
-                    p.setStrokeWidth(3);
-
-                    c.drawLine(
-                        px,py,shotX,shotY,p
-                    );
-
-                }else{
-
-                    p.setColor(0xAA66DDFF);
-
-                    p.setStyle(
-                        Paint.Style.STROKE
-                    );
-
-                    p.setStrokeWidth(8);
-
-                    c.drawArc(
-                        new RectF(
-                            px-65,py-65,
-                            px+65,py+65
-                        ),
-                        angle-45,90,false,p
-                    );
-
-                    p.setStyle(
-                        Paint.Style.FILL
-                    );
-                }
-            }
-
-            // 粒子动画
-
-            for(Particle a:particles){
-
-                int alpha=Math.max(
+            drawArmorModel(
+                c,
+                armor,
+                new RectF(
                     0,
-                    Math.min(
-                        255,
-                        (int)(
-                            a.life/0.35f*255
-                        )
-                    )
-                );
-
-                p.setColor(a.color);
-                p.setAlpha(alpha);
-
-                c.drawCircle(
-                    a.x,a.y,3,p
-                );
-            }
-
-            p.setAlpha(255);
-
-            // 准星
-
-            p.setColor(Color.WHITE);
-            p.setStrokeWidth(2);
-
-            c.drawLine(
-                aimX-12,aimY,
-                aimX+12,aimY,p
-            );
-
-            c.drawLine(
-                aimX,aimY-12,
-                aimX,aimY+12,p
-            );
-
-            // 顶部状态栏
-
-            box(c,p,
-                12,10,1135,90,
-                0xDD101827
-            );
-
-            text(c,
-                "生命 "+Math.max(0,hp),
-                28,38,24,
-                0xFF49E687
-            );
-
-            box(c,p,
-                28,49,205,63,
-                0xFF354050
-            );
-
-            box(c,p,
-                28,49,
-                28+177*Math.max(0,hp)/100f,
-                63,
-                0xFF49E687
-            );
-
-            text(c,
-                "击败 "+kills+
-                (mode==3
-                    ?""
-                    :"/"+targetKills),
-                250,38,24,
-                Color.WHITE
-            );
-
-            text(c,
-                weapon.type==3
-                    ?"近战武器"
-                    :"弹药 "+ammo+
-                     "/"+weapon.magazine,
-                480,38,24,
-                Color.YELLOW
-            );
-
-            text(c,
-                RANKS[rank()],
-                790,38,24,CYAN
-            );
-
-            text(c,
-                weapon.name,
-                250,72,23,
-                COLORS[weapon.grade]
-            );
-
-            // 倒计时
-
-            if(mode!=3){
-
-                long seconds=Math.max(
                     0,
-                    180-(now-startTime)/1000
-                );
-
-                text(c,
-                    "剩余 "+seconds+"秒",
-                    900,72,23,
-                    Color.WHITE
-                );
-            }
-
-            // 自动换弹进度条
-
-            if(reloading){
-
-                float progress=1-
-                    (reloadUntil-now)/
-                    (float)weapon.reloadTime;
-
-                progress=Math.max(
-                    0,Math.min(1,progress)
-                );
-
-                box(c,p,
-                    480,110,800,154,
-                    0xDD101827
-                );
-
-                text(c,
-                    "自动换弹中...",
-                    555,132,20,
-                    Color.WHITE
-                );
-
-                box(c,p,
-                    495,140,785,148,
-                    0xFF344354
-                );
-
-                box(c,p,
-                    495,140,
-                    495+290*progress,148,
-                    CYAN
-                );
-            }
-
-            // 移动摇杆
-
-            p.setColor(0x5549DFFF);
-
-            c.drawCircle(130,580,83,p);
-
-            p.setColor(0xAA49DFFF);
-
-            c.drawCircle(
-                130+joyX*55,
-                580+joyY*55,
-                31,p
+                    getWidth(),
+                    getHeight()
+                ),
+                selected
             );
-
-            text(c,
-                "移动",
-                105,690,23,
-                Color.WHITE
-            );
-
-            // 射击按钮
-
-            p.setColor(0xAAE34A4A);
-
-            c.drawCircle(
-                1140,580,70,p
-            );
-
-            p.setColor(0xFFFFA0A0);
-
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(3);
-
-            c.drawCircle(
-                1140,580,56,p
-            );
-
-            p.setStyle(Paint.Style.FILL);
-
-            text(c,
-                weapon.type==3
-                    ?"攻击"
-                    :"射击",
-                1115,590,25,
-                Color.WHITE
-            );
-
-            // 退出按钮
-
-            box(c,p,
-                1150,10,1265,65,
-                0xFF344354
-            );
-
-            text(c,
-                "退出",
-                1175,46,25,
-                Color.WHITE
-            );
-
-            c.restore();
-
-            if(active && !paused){
-
-                postInvalidateOnAnimation();
-            }
-        }
-
-        // 移动摇杆控制
-
-        void joystick(float x,float y){
-
-            float dx=x-130;
-            float dy=y-580;
-
-            float length=Math.max(
-                55,
-                (float)Math.hypot(dx,dy)
-            );
-
-            joyX=dx/length;
-            joyY=dy/length;
-        }
-
-        // 多点触控
-
-        @Override
-        public boolean onTouchEvent(
-            MotionEvent e
-        ){
-
-            if(!active || paused){
-
-                return true;
-            }
-
-            int action=e.getActionMasked();
-            int index=e.getActionIndex();
-
-            float sx=1280f/
-                Math.max(1,getWidth());
-
-            float sy=720f/
-                Math.max(1,getHeight());
-
-            if(
-                action==MotionEvent.ACTION_DOWN ||
-                action==MotionEvent.ACTION_POINTER_DOWN
-            ){
-
-                float x=e.getX(index)*sx;
-                float y=e.getY(index)*sy;
-
-                int id=e.getPointerId(index);
-
-                if(x>1150 && y<65){
-
-                    active=false;
-
-                    showMenu();
-
-                    return true;
-                }
-
-                if(
-                    x<300 &&
-                    y>430 &&
-                    movePointer==-1
-                ){
-
-                    movePointer=id;
-
-                    joystick(x,y);
-
-                }else if(aimPointer==-1){
-
-                    aimPointer=id;
-
-                    if(dist(
-                        x,y,1140,580
-                    )>75){
-
-                        aimX=x;
-                        aimY=y;
-                    }
-
-                    firing=true;
-                }
-
-            }else if(
-                action==MotionEvent.ACTION_MOVE
-            ){
-
-                for(int i=0;
-                    i<e.getPointerCount();i++){
-
-                    int id=e.getPointerId(i);
-
-                    float x=e.getX(i)*sx;
-                    float y=e.getY(i)*sy;
-
-                    if(id==movePointer){
-
-                        joystick(x,y);
-
-                    }else if(
-                        id==aimPointer &&
-                        dist(x,y,1140,580)>75
-                    ){
-
-                        aimX=x;
-                        aimY=y;
-                    }
-                }
-
-            }else if(
-                action==MotionEvent.ACTION_UP ||
-                action==MotionEvent.ACTION_POINTER_UP
-            ){
-
-                int id=e.getPointerId(index);
-
-                if(id==movePointer){
-
-                    movePointer=-1;
-                    joyX=0;
-                    joyY=0;
-                }
-
-                if(id==aimPointer){
-
-                    aimPointer=-1;
-                    firing=false;
-                }
-
-            }else if(
-                action==MotionEvent.ACTION_CANCEL
-            ){
-
-                resetTouch();
-            }
-
-            return true;
-        }
-
-        // 重置触控状态
-
-        void resetTouch(){
-
-            movePointer=-1;
-            aimPointer=-1;
-
-            joyX=0;
-            joyY=0;
-
-            firing=false;
-        }
-
-        // 暂停游戏
-
-        void pauseGame(){
-
-            if(!paused){
-
-                paused=true;
-
-                pauseTime=
-                    SystemClock.elapsedRealtime();
-
-                resetTouch();
-            }
-        }
-
-        // 恢复游戏
-
-        void resumeGame(){
-
-            if(paused){
-
-                long now=
-                    SystemClock.elapsedRealtime();
-
-                long gap=now-pauseTime;
-
-                startTime+=gap;
-                lastShot+=gap;
-                reloadUntil+=gap;
-                flashUntil+=gap;
-
-                for(Enemy e:enemies){
-
-                    e.attack+=gap;
-                }
-
-                lastFrame=0;
-
-                paused=false;
-
-                invalidate();
-            }
-        }
-
-        // 胜负结算与段位晋升
-
-        void finishMatch(boolean win){
-
-            if(!active){
-
-                return;
-            }
-
-            active=false;
-
-            resetTouch();
-
-            int oldRank=rank();
-            int reward=0;
-
-            if(mode!=3){
-
-                reward=win
-                    ?35+mode*15
-                    :-10;
-
-                points=Math.max(
-                    0,points+reward
-                );
-
-                if(
-                    weapons.get(equipped).grade
-                    >rank()
-                ){
-
-                    equipped=0;
-                }
-
-                saveGame();
-            }
-
-            String promotion=
-                rank()>oldRank
-                ?"\n恭喜晋升："+RANKS[rank()]
-                :"";
-
-            final String result=
-                "击败敌人："+kills+
-                "\n积分变化："+reward+
-                "\n当前积分："+points+
-                "\n当前段位："+RANKS[rank()]+
-                promotion;
-
-            post(()->{
-
-                if(
-                    isFinishing() ||
-                    game!=this
-                ){
-
-                    return;
-                }
-
-                new AlertDialog.Builder(
-                    MainActivity.this
-                )
-                .setTitle(
-                    win
-                    ?"竞技胜利"
-                    :"竞技失败"
-                )
-                .setMessage(result)
-                .setCancelable(false)
-                .setPositiveButton(
-                    "返回大厅",
-                    (d,n)->showMenu()
-                )
-                .show();
-            });
-        }
-
-    }
-
-    // 安卓返回键
-
-    @Override
-    public void onBackPressed(){
-
-        showMenu();
-    }
-
-    // 应用进入后台
-
-    @Override
-    protected void onPause(){
-
-        super.onPause();
-
-        if(game!=null){
-
-            game.pauseGame();
         }
     }
 
-    // 应用返回前台
+    // ==============================
+    // 快速装备信息
+    // ==============================
 
-    @Override
-    protected void onResume(){
+    String backpackSummary() {
 
-        super.onResume();
+        StringBuilder s =
+            new StringBuilder();
+
+        for(int i = 0; i < 4; i++) {
+
+            Weapon w =
+                getSlotWeapon(i);
+
+            s.append(
+                SLOT_NAMES[i]
+            );
+
+            s.append("：");
+
+            s.append(w.name);
+
+            s.append("\n");
+        }
+
+        s.append(
+            "防具：" +
+            currentArmor().name
+        );
+
+        return s.toString();
+    }
+
+    // ==============================
+    // 进入游戏
+    // 后续第4段、第5段实现战斗引擎
+    // ==============================
+
+    void startGame(int mode) {
+
+        if(game != null) {
+
+            game.active = false;
+        }
+
+        selectedMode = mode;
+
+        saveGame();
+
+        game = new GameView(
+            this,
+            mode
+        );
+
+        setContentView(game);
 
         immersive();
-
-        if(game!=null){
-
-            game.resumeGame();
-        }
     }
 
-    // 应用关闭
-
-    @Override
-    protected void onDestroy(){
-
-        if(game!=null){
-
-            game.active=false;
-        }
-
-        super.onDestroy();
-    }
-
-}
-// PART 4 END - QZKING COMPLETE
-
-        
+    // ==========================================
+    // PART 3 END - QZKING V3.0
+    // ==========================================
+    

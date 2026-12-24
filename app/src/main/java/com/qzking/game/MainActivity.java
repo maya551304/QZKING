@@ -1644,4 +1644,856 @@ public class MainActivity extends Activity {
         }
 
         // PART 3 END
+
+        // PART 4 START
+
+        // 人物模型绘制
+
+        void drawSoldier(
+            Canvas c,
+            float x,float y,
+            float angle,
+            boolean player
+        ){
+
+            c.save();
+            c.translate(x,y);
+            c.rotate(angle);
+
+            int armor=player
+                ?0xFF286A91
+                :0xFF963E42;
+
+            int light=player
+                ?0xFF55DFFF
+                :0xFFFF6565;
+
+            p.setColor(0x55000000);
+
+            c.drawOval(
+                new RectF(-23,-17,24,23),p
+            );
+
+            // 双腿
+
+            box(c,p,-21,-14,-7,-4,
+                0xFF202A38);
+
+            box(c,p,-21,4,-7,14,
+                0xFF202A38);
+
+            // 身体装甲
+
+            box(c,p,-13,-15,13,15,armor);
+
+            box(c,p,-10,-10,10,10,
+                0xFF354659);
+
+            // 肩部
+
+            box(c,p,-9,-23,8,-13,armor);
+
+            box(c,p,-9,13,8,23,armor);
+
+            // 手臂
+
+            box(c,p,5,-20,25,-12,
+                0xFF354659);
+
+            box(c,p,5,12,25,20,
+                0xFF354659);
+
+            // 头盔
+
+            p.setColor(0xFF17212E);
+
+            c.drawCircle(6,0,11,p);
+
+            p.setColor(armor);
+
+            c.drawCircle(7,0,9,p);
+
+            // 面罩
+
+            box(c,p,10,-7,16,7,light);
+
+            box(c,p,-12,-6,-8,6,light);
+
+            // 绘制当前装备
+
+            if(player){
+
+                drawWeapon(
+                    c,p,weapon,
+                    20,0,
+                    0.42f,0
+                );
+
+            }else{
+
+                box(c,p,19,-5,36,5,
+                    0xFF202832);
+
+                box(c,p,34,-2,44,2,
+                    0xFF68788A);
+
+                box(c,p,21,-4,29,-2,
+                    light);
+            }
+
+            c.restore();
+        }
+
+        // 文字绘制
+
+        void text(
+            Canvas c,String s,
+            float x,float y,
+            float size,int color
+        ){
+
+            p.setColor(color);
+            p.setTextSize(size);
+            p.setStyle(Paint.Style.FILL);
+            p.setTextAlign(Paint.Align.LEFT);
+
+            c.drawText(s,x,y,p);
+        }
+
+        // 地图绘制
+
+        void drawMap(Canvas c){
+
+            c.drawColor(0xFF1B2937);
+
+            p.setColor(0xFF263849);
+            p.setStrokeWidth(1);
+
+            for(int x=0;x<1280;x+=40){
+
+                c.drawLine(x,0,x,720,p);
+            }
+
+            for(int y=0;y<720;y+=40){
+
+                c.drawLine(0,y,1280,y,p);
+            }
+
+            p.setColor(0xFF354A5E);
+            p.setStrokeWidth(4);
+
+            c.drawLine(640,0,640,720,p);
+
+            p.setStyle(Paint.Style.STROKE);
+
+            c.drawCircle(640,360,100,p);
+
+            p.setStyle(Paint.Style.FILL);
+
+            for(RectF wall:walls){
+
+                p.setColor(0x66000000);
+
+                c.drawRoundRect(
+                    new RectF(
+                        wall.left+8,
+                        wall.top+8,
+                        wall.right+8,
+                        wall.bottom+8
+                    ),
+                    5,5,p
+                );
+
+                p.setColor(0xFF45566A);
+
+                c.drawRoundRect(
+                    wall,5,5,p
+                );
+
+                box(c,p,
+                    wall.left+5,
+                    wall.top+5,
+                    wall.right-5,
+                    wall.top+12,
+                    0xFF71869A
+                );
+
+                for(float x=wall.left+12;
+                    x<wall.right-8;x+=16){
+
+                    box(c,p,
+                        x,wall.top+17,
+                        x+5,wall.bottom-8,
+                        0xFF344354
+                    );
+                }
+
+                box(c,p,
+                    wall.left,
+                    wall.bottom-5,
+                    wall.right,
+                    wall.bottom,
+                    0xFFD2A844
+                );
+            }
+        }
+
+        // 游戏画面
+
+        @Override
+        protected void onDraw(Canvas c){
+
+            super.onDraw(c);
+
+            long now=
+                SystemClock.elapsedRealtime();
+
+            float dt=lastFrame==0
+                ?0
+                :Math.min(
+                    0.05f,
+                    (now-lastFrame)/1000f
+                );
+
+            lastFrame=now;
+
+            update(now,dt);
+
+            c.save();
+
+            c.scale(
+                getWidth()/1280f,
+                getHeight()/720f
+            );
+
+            drawMap(c);
+
+            // 绘制敌人
+
+            for(Enemy e:enemies){
+
+                float angle=
+                    (float)Math.toDegrees(
+                        Math.atan2(
+                            py-e.y,
+                            px-e.x
+                        )
+                    );
+
+                drawSoldier(
+                    c,e.x,e.y,
+                    angle,false
+                );
+
+                box(c,p,
+                    e.x-24,e.y-34,
+                    e.x+24,e.y-28,
+                    0xFF111822
+                );
+
+                box(c,p,
+                    e.x-24,e.y-34,
+                    e.x-24+
+                    48*Math.max(0,e.hp)/100f,
+                    e.y-28,
+                    0xFF45D977
+                );
+            }
+
+            float angle=
+                (float)Math.toDegrees(
+                    Math.atan2(
+                        aimY-py,
+                        aimX-px
+                    )
+                );
+
+            drawSoldier(
+                c,px,py,angle,true
+            );
+
+            // 射击与近战特效
+
+            if(now<flashUntil){
+
+                if(weapon.type!=3){
+
+                    p.setColor(0x55FFD76A);
+                    p.setStrokeWidth(9);
+
+                    c.drawLine(
+                        px,py,shotX,shotY,p
+                    );
+
+                    p.setColor(
+                        COLORS[weapon.grade]
+                    );
+
+                    p.setStrokeWidth(3);
+
+                    c.drawLine(
+                        px,py,shotX,shotY,p
+                    );
+
+                }else{
+
+                    p.setColor(0xAA66DDFF);
+
+                    p.setStyle(
+                        Paint.Style.STROKE
+                    );
+
+                    p.setStrokeWidth(8);
+
+                    c.drawArc(
+                        new RectF(
+                            px-65,py-65,
+                            px+65,py+65
+                        ),
+                        angle-45,90,false,p
+                    );
+
+                    p.setStyle(
+                        Paint.Style.FILL
+                    );
+                }
+            }
+
+            // 粒子动画
+
+            for(Particle a:particles){
+
+                int alpha=Math.max(
+                    0,
+                    Math.min(
+                        255,
+                        (int)(
+                            a.life/0.35f*255
+                        )
+                    )
+                );
+
+                p.setColor(a.color);
+                p.setAlpha(alpha);
+
+                c.drawCircle(
+                    a.x,a.y,3,p
+                );
+            }
+
+            p.setAlpha(255);
+
+            // 准星
+
+            p.setColor(Color.WHITE);
+            p.setStrokeWidth(2);
+
+            c.drawLine(
+                aimX-12,aimY,
+                aimX+12,aimY,p
+            );
+
+            c.drawLine(
+                aimX,aimY-12,
+                aimX,aimY+12,p
+            );
+
+            // 顶部状态栏
+
+            box(c,p,
+                12,10,1135,90,
+                0xDD101827
+            );
+
+            text(c,
+                "生命 "+Math.max(0,hp),
+                28,38,24,
+                0xFF49E687
+            );
+
+            box(c,p,
+                28,49,205,63,
+                0xFF354050
+            );
+
+            box(c,p,
+                28,49,
+                28+177*Math.max(0,hp)/100f,
+                63,
+                0xFF49E687
+            );
+
+            text(c,
+                "击败 "+kills+
+                (mode==3
+                    ?""
+                    :"/"+targetKills),
+                250,38,24,
+                Color.WHITE
+            );
+
+            text(c,
+                weapon.type==3
+                    ?"近战武器"
+                    :"弹药 "+ammo+
+                     "/"+weapon.magazine,
+                480,38,24,
+                Color.YELLOW
+            );
+
+            text(c,
+                RANKS[rank()],
+                790,38,24,CYAN
+            );
+
+            text(c,
+                weapon.name,
+                250,72,23,
+                COLORS[weapon.grade]
+            );
+
+            // 倒计时
+
+            if(mode!=3){
+
+                long seconds=Math.max(
+                    0,
+                    180-(now-startTime)/1000
+                );
+
+                text(c,
+                    "剩余 "+seconds+"秒",
+                    900,72,23,
+                    Color.WHITE
+                );
+            }
+
+            // 自动换弹进度条
+
+            if(reloading){
+
+                float progress=1-
+                    (reloadUntil-now)/
+                    (float)weapon.reloadTime;
+
+                progress=Math.max(
+                    0,Math.min(1,progress)
+                );
+
+                box(c,p,
+                    480,110,800,154,
+                    0xDD101827
+                );
+
+                text(c,
+                    "自动换弹中...",
+                    555,132,20,
+                    Color.WHITE
+                );
+
+                box(c,p,
+                    495,140,785,148,
+                    0xFF344354
+                );
+
+                box(c,p,
+                    495,140,
+                    495+290*progress,148,
+                    CYAN
+                );
+            }
+
+            // 移动摇杆
+
+            p.setColor(0x5549DFFF);
+
+            c.drawCircle(130,580,83,p);
+
+            p.setColor(0xAA49DFFF);
+
+            c.drawCircle(
+                130+joyX*55,
+                580+joyY*55,
+                31,p
+            );
+
+            text(c,
+                "移动",
+                105,690,23,
+                Color.WHITE
+            );
+
+            // 射击按钮
+
+            p.setColor(0xAAE34A4A);
+
+            c.drawCircle(
+                1140,580,70,p
+            );
+
+            p.setColor(0xFFFFA0A0);
+
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(3);
+
+            c.drawCircle(
+                1140,580,56,p
+            );
+
+            p.setStyle(Paint.Style.FILL);
+
+            text(c,
+                weapon.type==3
+                    ?"攻击"
+                    :"射击",
+                1115,590,25,
+                Color.WHITE
+            );
+
+            // 退出按钮
+
+            box(c,p,
+                1150,10,1265,65,
+                0xFF344354
+            );
+
+            text(c,
+                "退出",
+                1175,46,25,
+                Color.WHITE
+            );
+
+            c.restore();
+
+            if(active && !paused){
+
+                postInvalidateOnAnimation();
+            }
+        }
+
+        // 移动摇杆控制
+
+        void joystick(float x,float y){
+
+            float dx=x-130;
+            float dy=y-580;
+
+            float length=Math.max(
+                55,
+                (float)Math.hypot(dx,dy)
+            );
+
+            joyX=dx/length;
+            joyY=dy/length;
+        }
+
+        // 多点触控
+
+        @Override
+        public boolean onTouchEvent(
+            MotionEvent e
+        ){
+
+            if(!active || paused){
+
+                return true;
+            }
+
+            int action=e.getActionMasked();
+            int index=e.getActionIndex();
+
+            float sx=1280f/
+                Math.max(1,getWidth());
+
+            float sy=720f/
+                Math.max(1,getHeight());
+
+            if(
+                action==MotionEvent.ACTION_DOWN ||
+                action==MotionEvent.ACTION_POINTER_DOWN
+            ){
+
+                float x=e.getX(index)*sx;
+                float y=e.getY(index)*sy;
+
+                int id=e.getPointerId(index);
+
+                if(x>1150 && y<65){
+
+                    active=false;
+
+                    showMenu();
+
+                    return true;
+                }
+
+                if(
+                    x<300 &&
+                    y>430 &&
+                    movePointer==-1
+                ){
+
+                    movePointer=id;
+
+                    joystick(x,y);
+
+                }else if(aimPointer==-1){
+
+                    aimPointer=id;
+
+                    if(dist(
+                        x,y,1140,580
+                    )>75){
+
+                        aimX=x;
+                        aimY=y;
+                    }
+
+                    firing=true;
+                }
+
+            }else if(
+                action==MotionEvent.ACTION_MOVE
+            ){
+
+                for(int i=0;
+                    i<e.getPointerCount();i++){
+
+                    int id=e.getPointerId(i);
+
+                    float x=e.getX(i)*sx;
+                    float y=e.getY(i)*sy;
+
+                    if(id==movePointer){
+
+                        joystick(x,y);
+
+                    }else if(
+                        id==aimPointer &&
+                        dist(x,y,1140,580)>75
+                    ){
+
+                        aimX=x;
+                        aimY=y;
+                    }
+                }
+
+            }else if(
+                action==MotionEvent.ACTION_UP ||
+                action==MotionEvent.ACTION_POINTER_UP
+            ){
+
+                int id=e.getPointerId(index);
+
+                if(id==movePointer){
+
+                    movePointer=-1;
+                    joyX=0;
+                    joyY=0;
+                }
+
+                if(id==aimPointer){
+
+                    aimPointer=-1;
+                    firing=false;
+                }
+
+            }else if(
+                action==MotionEvent.ACTION_CANCEL
+            ){
+
+                resetTouch();
+            }
+
+            return true;
+        }
+
+        // 重置触控状态
+
+        void resetTouch(){
+
+            movePointer=-1;
+            aimPointer=-1;
+
+            joyX=0;
+            joyY=0;
+
+            firing=false;
+        }
+
+        // 暂停游戏
+
+        void pauseGame(){
+
+            if(!paused){
+
+                paused=true;
+
+                pauseTime=
+                    SystemClock.elapsedRealtime();
+
+                resetTouch();
+            }
+        }
+
+        // 恢复游戏
+
+        void resumeGame(){
+
+            if(paused){
+
+                long now=
+                    SystemClock.elapsedRealtime();
+
+                long gap=now-pauseTime;
+
+                startTime+=gap;
+                lastShot+=gap;
+                reloadUntil+=gap;
+                flashUntil+=gap;
+
+                for(Enemy e:enemies){
+
+                    e.attack+=gap;
+                }
+
+                lastFrame=0;
+
+                paused=false;
+
+                invalidate();
+            }
+        }
+
+        // 胜负结算与段位晋升
+
+        void finishMatch(boolean win){
+
+            if(!active){
+
+                return;
+            }
+
+            active=false;
+
+            resetTouch();
+
+            int oldRank=rank();
+            int reward=0;
+
+            if(mode!=3){
+
+                reward=win
+                    ?35+mode*15
+                    :-10;
+
+                points=Math.max(
+                    0,points+reward
+                );
+
+                if(
+                    weapons.get(equipped).grade
+                    >rank()
+                ){
+
+                    equipped=0;
+                }
+
+                saveGame();
+            }
+
+            String promotion=
+                rank()>oldRank
+                ?"\n恭喜晋升："+RANKS[rank()]
+                :"";
+
+            final String result=
+                "击败敌人："+kills+
+                "\n积分变化："+reward+
+                "\n当前积分："+points+
+                "\n当前段位："+RANKS[rank()]+
+                promotion;
+
+            post(()->{
+
+                if(
+                    isFinishing() ||
+                    game!=this
+                ){
+
+                    return;
+                }
+
+                new AlertDialog.Builder(
+                    MainActivity.this
+                )
+                .setTitle(
+                    win
+                    ?"竞技胜利"
+                    :"竞技失败"
+                )
+                .setMessage(result)
+                .setCancelable(false)
+                .setPositiveButton(
+                    "返回大厅",
+                    (d,n)->showMenu()
+                )
+                .show();
+            });
+        }
+
+    }
+
+    // 安卓返回键
+
+    @Override
+    public void onBackPressed(){
+
+        showMenu();
+    }
+
+    // 应用进入后台
+
+    @Override
+    protected void onPause(){
+
+        super.onPause();
+
+        if(game!=null){
+
+            game.pauseGame();
+        }
+    }
+
+    // 应用返回前台
+
+    @Override
+    protected void onResume(){
+
+        super.onResume();
+
+        immersive();
+
+        if(game!=null){
+
+            game.resumeGame();
+        }
+    }
+
+    // 应用关闭
+
+    @Override
+    protected void onDestroy(){
+
+        if(game!=null){
+
+            game.active=false;
+        }
+
+        super.onDestroy();
+    }
+
+}
+// PART 4 END - QZKING COMPLETE
+
         

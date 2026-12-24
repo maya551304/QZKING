@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>QZKING - 枪战王者</title>
+<title>QZKING - 枪战王者 V3.1</title>
 
 <style>
 *{
@@ -25,10 +25,11 @@ html,body{
 button{
     color:white;
     background:#173d60;
-    border:1px solid #69bce9;
-    border-radius:9px;
-    padding:10px;
-    font-size:14px;
+    border:2px solid #69bce9;
+    border-radius:12px;
+    padding:12px;
+    font-size:17px;
+    font-weight:bold;
     cursor:pointer;
 }
 
@@ -48,7 +49,9 @@ canvas{
     height:100%;
 }
 
-/* 游戏大厅 */
+/* =========================
+   游戏大厅
+========================= */
 
 #menu{
     position:fixed;
@@ -60,11 +63,7 @@ canvas{
     overflow-y:auto;
     overflow-x:hidden;
     padding:10px;
-    background:radial-gradient(
-        circle at center,
-        #193b5b,
-        #07111f 80%
-    );
+    background:radial-gradient(circle at center,#193b5b,#07111f 80%);
     touch-action:pan-y;
 }
 
@@ -72,7 +71,7 @@ canvas{
     width:100%;
     max-width:650px;
     margin:auto;
-    padding:15px;
+    padding:18px;
     background:#10243a;
     border:1px solid #4387b8;
     border-radius:16px;
@@ -80,20 +79,20 @@ canvas{
 }
 
 h1{
-    font-size:34px;
+    font-size:38px;
     color:#8ce4ff;
-    letter-spacing:4px;
-    margin:5px;
+    letter-spacing:5px;
+    margin:8px;
 }
 
 .subtitle{
     color:#9edcff;
-    font-size:13px;
+    font-size:15px;
 }
 
 .title{
-    margin:13px 0 7px;
-    font-size:15px;
+    margin:15px 0 8px;
+    font-size:18px;
     color:#b9d9f4;
 }
 
@@ -106,8 +105,9 @@ h1{
 .mode{
     flex:1;
     min-width:0;
-    padding:10px 3px;
-    line-height:1.5;
+    padding:12px 3px;
+    line-height:1.6;
+    font-size:14px;
 }
 
 .ranklist{
@@ -117,31 +117,33 @@ h1{
 }
 
 .ranklist button{
-    padding:10px 2px;
-    font-size:13px;
+    padding:12px 2px;
+    font-size:14px;
 }
 
 #hint{
-    font-size:12px;
+    font-size:14px;
     color:#9fc9e8;
-    margin:10px 0;
+    margin:12px 0;
 }
 
 #start{
     width:100%;
-    padding:13px;
-    font-size:19px;
+    padding:15px;
+    font-size:21px;
     font-weight:bold;
     background:linear-gradient(90deg,#087eae,#2767a9);
 }
 
 .small{
     color:#8ba8c5;
-    font-size:11px;
+    font-size:12px;
     line-height:1.5;
 }
 
-/* 游戏界面 */
+/* =========================
+   游戏界面
+========================= */
 
 #gameUI{
     display:none;
@@ -151,35 +153,81 @@ h1{
     pointer-events:none;
 }
 
+/* 顶部状态栏 */
+
 #hud{
     position:absolute;
-    top:10px;
+    top:12px;
     left:12px;
     right:12px;
+
     display:flex;
     justify-content:space-between;
+    align-items:center;
     gap:8px;
     flex-wrap:wrap;
-    font-size:13px;
+
+    font-size:19px;
     font-weight:bold;
+
     text-shadow:0 2px 5px black;
 }
+
+#hud span{
+    background:#071522cc;
+    padding:8px 12px;
+    border-radius:8px;
+    border:1px solid #ffffff33;
+}
+
+#hp{
+    color:#49f58b;
+}
+
+#ammo{
+    color:#ffe38a;
+}
+
+#kills{
+    color:#ff8b8b;
+}
+
+#score{
+    color:#8bdcff;
+}
+
+#rank{
+    color:#ffcf58;
+}
+
+/* 准星 */
 
 #cross{
     position:absolute;
     left:50%;
     top:50%;
     transform:translate(-50%,-50%);
-    font-size:30px;
+    font-size:42px;
+    font-weight:bold;
     color:white;
+    text-shadow:0 0 8px black;
+    pointer-events:none;
 }
+
+/* 暂停 */
 
 #pause{
     position:absolute;
-    top:45px;
-    right:12px;
+    top:75px;
+    right:15px;
     pointer-events:auto;
+    font-size:17px;
+    padding:10px 20px;
 }
+
+/* =========================
+   操作区域
+========================= */
 
 #controls{
     position:absolute;
@@ -187,61 +235,92 @@ h1{
     pointer-events:none;
 }
 
+/* 摇杆 */
+
 #stick{
     position:absolute;
-    left:20px;
-    bottom:20px;
-    width:125px;
-    height:125px;
+    left:22px;
+    bottom:24px;
+
+    width:155px;
+    height:155px;
+
     border-radius:50%;
-    background:#9bcfff22;
-    border:2px solid #b5ddff88;
+
+    background:#9bcfff33;
+    border:3px solid #b5ddff99;
+
     pointer-events:auto;
     touch-action:none;
 }
 
 #knob{
     position:absolute;
-    left:39px;
-    top:39px;
-    width:45px;
-    height:45px;
+    left:48px;
+    top:48px;
+
+    width:55px;
+    height:55px;
+
     border-radius:50%;
-    background:#b9e5ffcc;
+
+    background:#c7ecffff;
+    border:2px solid white;
+    box-shadow:0 0 15px #64baff88;
 }
+
+/* 视角区域 */
 
 #aim{
     position:absolute;
-    left:35%;
-    right:115px;
-    top:25%;
+    left:28%;
+    right:120px;
+    top:18%;
     bottom:0;
+
     pointer-events:auto;
     touch-action:none;
 }
 
+/* 右侧按钮 */
+
 #buttons{
     position:absolute;
-    right:12px;
-    bottom:20px;
+    right:16px;
+    bottom:24px;
+
     display:flex;
     flex-direction:column;
-    gap:7px;
+    gap:12px;
+
     pointer-events:auto;
 }
 
 #buttons button{
-    width:78px;
-    min-height:40px;
+    width:105px;
+    min-height:55px;
+    font-size:18px;
+    border-radius:13px;
 }
 
 #fire{
-    height:60px;
-    background:#b43d35;
-    font-weight:bold;
+    height:85px;
+    background:linear-gradient(135deg,#e54c42,#9f2424);
+    border:2px solid #ff9999;
+    font-size:23px !important;
 }
 
-/* 结算界面 */
+#reload{
+    background:#28577d;
+}
+
+#sprint{
+    background:#237c68;
+}
+
+/* =========================
+   结算界面
+========================= */
 
 #result{
     display:none;
@@ -262,44 +341,56 @@ h1{
     color:#ffe29c;
 }
 
+/* =========================
+   横屏适配
+========================= */
+
 @media(orientation:landscape){
 
-    #menu{
-        padding:5px;
+    #stick{
+        width:145px;
+        height:145px;
     }
 
-    .card{
-        max-width:680px;
-        padding:8px 16px;
+    #knob{
+        left:43px;
+        top:43px;
     }
 
-    h1{
-        font-size:27px;
+    #buttons button{
+        width:105px;
     }
 
-    .title{
-        margin:8px 0 5px;
+    #hud{
+        font-size:17px;
     }
 
-    .mode{
-        padding:7px 3px;
+    #pause{
+        top:65px;
     }
 
-    .ranklist button{
-        padding:8px 2px;
+}
+
+@media(max-width:600px){
+
+    #hud{
+        font-size:15px;
+        gap:5px;
     }
 
-    #hint{
-        margin:6px 0;
+    #hud span{
+        padding:7px 8px;
     }
 
-    #start{
-        padding:9px;
+    #buttons button{
+        width:90px;
+        font-size:16px;
     }
 
-    .small{
-        margin:5px;
+    #fire{
+        font-size:21px !important;
     }
+
 }
 </style>
 </head>
@@ -308,7 +399,7 @@ h1{
 
 <canvas id="game"></canvas>
 
-<!-- 游戏大厅 -->
+<!-- 大厅 -->
 
 <div id="menu">
 
@@ -347,7 +438,7 @@ h1{
 <button id="start">进入战场</button>
 
 <p class="small">
-单机训练模式 · AI敌人 · 段位积分系统
+AI敌人 · 段位积分系统 · 战术竞技
 </p>
 
 </div>
@@ -358,11 +449,13 @@ h1{
 <div id="gameUI">
 
 <div id="hud">
+
 <span id="hp">生命：100</span>
 <span id="ammo">弹药：30/90</span>
 <span id="kills">击败：0</span>
 <span id="score">积分：0</span>
 <span id="rank">青铜</span>
+
 </div>
 
 <div id="cross">+</div>
@@ -378,12 +471,15 @@ h1{
 <div id="aim"></div>
 
 <div id="buttons">
+
 <button id="fire">射击</button>
 <button id="reload">换弹</button>
 <button id="sprint">冲刺</button>
+
 </div>
 
 </div>
+
 </div>
 
 <!-- 结算 -->
@@ -406,9 +502,9 @@ h1{
 
 <script>
 
-/* =====================
+/* =========================
    基础数据
-===================== */
+========================= */
 
 const ranks=[
 "青铜","白银","黄金",
@@ -421,50 +517,82 @@ const ranges=[
 [4,6]
 ];
 
-let rank=Number(localStorage.getItem("qz_rank")||0);
+let rank=Math.max(
+0,
+Math.min(
+6,
+Number(localStorage.getItem("qz_rank")||0)
+)
+);
+
 let mode=0;
 
 let running=false;
 
 let player={};
+
 let enemies=[];
 
+let bullets=[];
+
+let tracers=[];
+
+let particles=[];
+
 let last=0;
+
 let spawn=0;
+
 let reloading=0;
+
 let flash=0;
 
+let damageFlash=0;
+
 let move={x:0,y:0};
+
 let sprint=false;
 
 const canvas=document.getElementById("game");
+
 const ctx=canvas.getContext("2d");
 
 let W=innerWidth;
+
 let H=innerHeight;
+
+let DPR=1;
 
 function resize(){
 
 W=innerWidth;
 H=innerHeight;
 
-canvas.width=W*devicePixelRatio;
-canvas.height=H*devicePixelRatio;
+DPR=Math.min(
+window.devicePixelRatio||1,
+2
+);
+
+canvas.width=W*DPR;
+canvas.height=H*DPR;
+
+canvas.style.width=W+"px";
+canvas.style.height=H+"px";
 
 ctx.setTransform(
-devicePixelRatio,0,0,
-devicePixelRatio,0,0
+DPR,0,0,DPR,0,0
 );
 
 }
 
 window.addEventListener("resize",resize);
+
 resize();
 
 
-/* =====================
+/* =========================
    段位系统
-===================== */
+========================= */
 
 const ranklist=document.getElementById("ranklist");
 
@@ -530,9 +658,9 @@ document.getElementById("start").disabled=!allowed;
 updateMenu();
 
 
-/* =====================
+/* =========================
    开始游戏
-===================== */
+========================= */
 
 function startGame(){
 
@@ -540,29 +668,49 @@ if(rank<ranges[mode][0]||
 rank>ranges[mode][1])return;
 
 player={
+
 x:0,
 y:0,
 a:0,
+
 hp:100,
+
 ammo:30,
 reserve:90,
+
 kills:0,
 score:0
+
 };
 
 enemies=[];
 
+bullets=[];
+
+tracers=[];
+
+particles=[];
+
 spawn=0;
+
 reloading=0;
+
 flash=0;
+
+damageFlash=0;
+
 sprint=false;
+
 move={x:0,y:0};
 
 running=true;
+
 last=performance.now();
 
 document.getElementById("menu").style.display="none";
+
 document.getElementById("result").style.display="none";
+
 document.getElementById("gameUI").style.display="block";
 
 updateHUD();
@@ -574,9 +722,9 @@ requestAnimationFrame(loop);
 document.getElementById("start").onclick=startGame;
 
 
-/* =====================
+/* =========================
    HUD
-===================== */
+========================= */
 
 function updateHUD(){
 
@@ -598,29 +746,99 @@ ranks[rank];
 }
 
 
-/* =====================
+/* =========================
    敌人生成
-===================== */
+========================= */
 
 function spawnEnemy(){
 
-let side=Math.random()<0.5?-1:1;
+let angle=Math.random()*Math.PI*2;
+
+let distance=18+Math.random()*17;
+
+let roles=[
+"突击兵",
+"狙击手",
+"防御兵",
+"支援兵"
+];
 
 enemies.push({
 
-x:side*(5+Math.random()*7),
-y:18+Math.random()*30,
-hp:1,
-attack:1.5
+x:player.x+Math.sin(angle)*distance,
+
+y:player.y+Math.cos(angle)*distance,
+
+hp:100,
+
+maxHp:100,
+
+attack:1.5,
+
+speed:0.55+Math.random()*.25,
+
+name:"RED-"+String(enemies.length+1).padStart(2,"0"),
+
+role:roles[Math.floor(Math.random()*roles.length)],
+
+flash:0
 
 });
 
 }
 
 
-/* =====================
+/* =========================
+   屏幕投影
+========================= */
+
+function projectEnemy(e){
+
+let dx=e.x-player.x;
+
+let dy=e.y-player.y;
+
+let d=Math.hypot(dx,dy);
+
+let angle=Math.atan2(dx,dy)-player.a;
+
+angle=Math.atan2(
+Math.sin(angle),
+Math.cos(angle)
+);
+
+if(d<0.1)return null;
+
+let sx=W/2+Math.tan(angle)*W*.48;
+
+let scale=H*1.9/(d+2);
+
+scale=Math.max(
+38,
+Math.min(H*.85,scale)
+);
+
+let sy=H*.5+scale*.08;
+
+return {
+
+x:sx,
+y:sy,
+
+size:scale,
+
+distance:d,
+
+angle:angle
+
+};
+
+}
+
+
+/* =========================
    射击系统
-===================== */
+========================= */
 
 function shoot(){
 
@@ -629,46 +847,83 @@ if(!running||reloading>0)return;
 if(player.ammo<=0){
 
 reloadGun();
+
 return;
 
 }
 
 player.ammo--;
 
-flash=.12;
+flash=.18;
 
 let target=null;
+
 let best=999;
+
+let targetPos=null;
 
 enemies.forEach(e=>{
 
 let dx=e.x-player.x;
+
 let dy=e.y-player.y;
 
 let d=Math.hypot(dx,dy);
 
 let a=Math.atan2(dx,dy)-player.a;
 
-a=Math.atan2(Math.sin(a),Math.cos(a));
+a=Math.atan2(
+Math.sin(a),
+Math.cos(a)
+);
 
-if(Math.abs(a)<0.14&&d<best){
+if(Math.abs(a)<.17&&d<best){
 
 target=e;
+
 best=d;
 
 }
 
 });
 
+let endX=W/2;
+
+let endY=H*.5;
+
 if(target){
 
-enemies.splice(enemies.indexOf(target),1);
+target.hp-=45;
+
+target.flash=.12;
+
+let p=projectEnemy(target);
+
+if(p){
+
+endX=p.x;
+
+endY=p.y-p.size*.25;
+
+}
+
+if(target.hp<=0){
+
+let index=enemies.indexOf(target);
+
+if(index>=0){
+
+enemies.splice(index,1);
+
+}
 
 player.kills++;
+
 player.score+=100;
 
 let newRank=Math.min(
-6,Math.floor(player.score/500)
+6,
+Math.floor(player.score/500)
 );
 
 if(newRank>rank){
@@ -681,6 +936,74 @@ localStorage.setItem("qz_rank",rank);
 
 }
 
+}else{
+
+endX=W/2+(Math.random()-.5)*100;
+
+endY=H*.5+(Math.random()-.5)*70;
+
+}
+
+/* 子弹轨迹 */
+
+tracers.push({
+
+x1:W/2,
+y1:H*.78,
+
+x2:endX,
+y2:endY,
+
+life:.16
+
+});
+
+/* 枪口粒子 */
+
+for(let i=0;i<9;i++){
+
+particles.push({
+
+x:W/2,
+y:H*.79,
+
+vx:(Math.random()-.5)*260,
+
+vy:-Math.random()*220,
+
+life:.25,
+
+size:4+Math.random()*5
+
+});
+
+}
+
+/* 命中效果 */
+
+if(target){
+
+for(let i=0;i<8;i++){
+
+particles.push({
+
+x:endX,
+y:endY,
+
+vx:(Math.random()-.5)*180,
+
+vy:(Math.random()-.5)*180,
+
+life:.3,
+
+size:4+Math.random()*5
+
+});
+
+}
+
+}
+
 updateHUD();
 
 }
@@ -688,9 +1011,9 @@ updateHUD();
 document.getElementById("fire").onclick=shoot;
 
 
-/* =====================
+/* =========================
    换弹
-===================== */
+========================= */
 
 function reloadGun(){
 
@@ -698,27 +1021,32 @@ if(reloading>0||
 player.ammo>=30||
 player.reserve<=0)return;
 
-reloading=1.2;
+reloading=1.3;
 
 }
 
 document.getElementById("reload").onclick=reloadGun;
 
 
-/* =====================
+/* =========================
    冲刺
-===================== */
+========================= */
 
 document.getElementById("sprint").onclick=()=>{
 
 sprint=!sprint;
 
+document.getElementById("sprint").classList.toggle(
+"active",
+sprint
+);
+
 };
 
 
-/* =====================
+/* =========================
    暂停
-===================== */
+========================= */
 
 document.getElementById("pause").onclick=()=>{
 
@@ -727,6 +1055,7 @@ running=false;
 move={x:0,y:0};
 
 document.getElementById("gameUI").style.display="none";
+
 document.getElementById("menu").style.display="flex";
 
 updateMenu();
@@ -734,9 +1063,9 @@ updateMenu();
 };
 
 
-/* =====================
+/* =========================
    游戏结束
-===================== */
+========================= */
 
 function finish(){
 
@@ -758,6 +1087,7 @@ document.getElementById("result").style.display="flex";
 function backMenu(){
 
 document.getElementById("result").style.display="none";
+
 document.getElementById("menu").style.display="flex";
 
 updateMenu();
@@ -765,40 +1095,290 @@ updateMenu();
 }
 
 
-/* =====================
-   游戏画面
-===================== */
+/* =========================
+   绘制人物
+========================= */
+
+function drawEnemy(e){
+
+let p=projectEnemy(e);
+
+if(!p)return;
+
+if(Math.abs(p.angle)>1.15)return;
+
+let x=p.x;
+
+let y=p.y;
+
+let s=p.size;
+
+let top=y-s*.52;
+
+ctx.save();
+
+/* 阴影 */
+
+ctx.fillStyle="#00000088";
+
+ctx.beginPath();
+
+ctx.ellipse(
+x,
+y+s*.36,
+s*.27,
+s*.09,
+0,0,Math.PI*2
+);
+
+ctx.fill();
+
+/* 腿部 */
+
+ctx.fillStyle="#17232e";
+
+ctx.fillRect(
+x-s*.16,
+top+s*.65,
+s*.12,
+s*.27
+);
+
+ctx.fillRect(
+x+s*.04,
+top+s*.65,
+s*.12,
+s*.27
+);
+
+/* 靴子 */
+
+ctx.fillStyle="#090f17";
+
+ctx.fillRect(
+x-s*.19,
+top+s*.87,
+s*.17,
+s*.07
+);
+
+ctx.fillRect(
+x+s*.02,
+top+s*.87,
+s*.18,
+s*.07
+);
+
+/* 身体 */
+
+ctx.fillStyle=e.flash>0?"#ffffff":"#a83d36";
+
+ctx.beginPath();
+
+ctx.roundRect(
+x-s*.22,
+top+s*.27,
+s*.44,
+s*.43,
+s*.07
+);
+
+ctx.fill();
+
+/* 防弹衣 */
+
+ctx.fillStyle="#313d4b";
+
+ctx.fillRect(
+x-s*.18,
+top+s*.32,
+s*.36,
+s*.31
+);
+
+/* 防弹衣标记 */
+
+ctx.fillStyle="#ffc64a";
+
+ctx.beginPath();
+
+ctx.arc(
+x,
+top+s*.47,
+s*.045,
+0,
+Math.PI*2
+);
+
+ctx.fill();
+
+/* 手臂 */
+
+ctx.fillStyle="#c28d70";
+
+ctx.fillRect(
+x-s*.32,
+top+s*.32,
+s*.10,
+s*.29
+);
+
+ctx.fillRect(
+x+s*.22,
+top+s*.32,
+s*.10,
+s*.29
+);
+
+/* 头部 */
+
+ctx.fillStyle="#d9b39a";
+
+ctx.beginPath();
+
+ctx.arc(
+x,
+top+s*.17,
+s*.13,
+0,
+Math.PI*2
+);
+
+ctx.fill();
+
+/* 头盔 */
+
+ctx.fillStyle="#344b5d";
+
+ctx.beginPath();
+
+ctx.arc(
+x,
+top+s*.13,
+s*.145,
+Math.PI,
+Math.PI*2
+);
+
+ctx.fill();
+
+ctx.fillRect(
+x-s*.145,
+top+s*.12,
+s*.29,
+s*.035
+);
+
+/* 敌人名字 */
+
+ctx.textAlign="center";
+
+ctx.font="bold "+Math.max(14,s*.12)+"px Arial";
+
+ctx.fillStyle="#ffffff";
+
+ctx.fillText(
+e.name,
+x,
+top-s*.12
+);
+
+/* 血条背景 */
+
+let barW=s*.55;
+
+let barY=top-s*.06;
+
+ctx.fillStyle="#171717";
+
+ctx.fillRect(
+x-barW/2,
+barY,
+barW,
+Math.max(6,s*.035)
+);
+
+/* 血条 */
+
+ctx.fillStyle="#42ef7b";
+
+ctx.fillRect(
+x-barW/2,
+barY,
+barW*(e.hp/e.maxHp),
+Math.max(6,s*.035)
+);
+
+/* 受伤边框 */
+
+if(e.flash>0){
+
+ctx.strokeStyle="#ffffff";
+
+ctx.lineWidth=3;
+
+ctx.strokeRect(
+x-s*.25,
+top+s*.25,
+s*.5,
+s*.68
+);
+
+}
+
+ctx.restore();
+
+}
+
+
+/* =========================
+   场景绘制
+========================= */
 
 function drawScene(){
+
+/* 天空 */
 
 let sky=ctx.createLinearGradient(0,0,0,H*.5);
 
 sky.addColorStop(0,"#14263c");
+
 sky.addColorStop(1,"#7793a8");
 
 ctx.fillStyle=sky;
+
 ctx.fillRect(0,0,W,H*.5);
+
+
+/* 地面 */
 
 let floor=ctx.createLinearGradient(0,H*.5,0,H);
 
 floor.addColorStop(0,"#344958");
+
 floor.addColorStop(1,"#101923");
 
 ctx.fillStyle=floor;
+
 ctx.fillRect(0,H*.5,W,H*.5);
 
 
-/* 地面透视 */
+/* 地面透视网格 */
 
-for(let i=0;i<9;i++){
+for(let i=0;i<12;i++){
 
-let y=H*.5+Math.pow(i/8,2)*H*.5;
+let y=H*.5+Math.pow(i/11,2)*H*.5;
 
-ctx.strokeStyle="#ffffff22";
+ctx.strokeStyle="#ffffff30";
+
+ctx.lineWidth=1.5;
 
 ctx.beginPath();
+
 ctx.moveTo(0,y);
+
 ctx.lineTo(W,y);
+
 ctx.stroke();
 
 }
@@ -813,119 +1393,218 @@ Math.hypot(a.x-player.x,a.y-player.y);
 
 });
 
-sorted.forEach(e=>{
-
-let dx=e.x-player.x;
-let dy=e.y-player.y;
-
-let d=Math.hypot(dx,dy);
-
-let angle=Math.atan2(dx,dy)-player.a;
-
-angle=Math.atan2(
-Math.sin(angle),
-Math.cos(angle)
-);
-
-if(Math.abs(angle)>.9||d<1)return;
-
-let sx=W/2+Math.tan(angle)*W*.52;
-
-let size=Math.min(H*.6,H*1.25/d);
-
-let top=H*.5-size*.45;
+sorted.forEach(drawEnemy);
 
 
-/* 身体 */
+/* 玩家武器 */
 
-ctx.fillStyle="#17222d";
+ctx.save();
 
-ctx.fillRect(
-sx-size*.18,
-top,
-size*.36,
-size*.7
-);
-
-
-/* 衣服 */
-
-ctx.fillStyle="#b54d43";
-
-ctx.fillRect(
-sx-size*.22,
-top+size*.1,
-size*.44,
-size*.22
-);
-
-
-/* 头部 */
-
-ctx.fillStyle="#d7b79e";
+ctx.fillStyle="#17232e";
 
 ctx.beginPath();
 
-ctx.arc(
-sx,top-size*.08,
-size*.13,0,Math.PI*2
+ctx.roundRect(
+W*.39,
+H*.87,
+W*.22,
+H*.18,
+15
 );
 
 ctx.fill();
 
-});
-
-
-/* 武器 */
-
-ctx.fillStyle="#17232e";
+ctx.fillStyle="#536a7e";
 
 ctx.fillRect(
-W*.44,H*.84,W*.12,H*.2
+W*.465,
+H*.78,
+W*.07,
+H*.19
 );
 
-ctx.fillStyle="#60788a";
+ctx.fillStyle="#202d3c";
 
 ctx.fillRect(
-W*.485,H*.77,W*.03,H*.23
+W*.435,
+H*.84,
+W*.13,
+H*.07
 );
-
 
 /* 枪口火焰 */
 
 if(flash>0){
 
-ctx.fillStyle="#ffe4a0";
+let radius=30+Math.random()*20;
+
+ctx.fillStyle="#ffb52f";
 
 ctx.beginPath();
 
 ctx.arc(
-W/2,H*.79,25,0,Math.PI*2
+W/2,
+H*.78,
+radius,
+0,
+Math.PI*2
+);
+
+ctx.fill();
+
+ctx.fillStyle="#fff4b0";
+
+ctx.beginPath();
+
+ctx.arc(
+W/2,
+H*.78,
+radius*.45,
+0,
+Math.PI*2
 );
 
 ctx.fill();
 
 }
 
+ctx.restore();
+
+
+/* 子弹轨迹 */
+
+tracers.forEach(t=>{
+
+ctx.save();
+
+ctx.globalAlpha=Math.min(1,t.life/.16);
+
+ctx.strokeStyle="#ffe98a";
+
+ctx.lineWidth=7;
+
+ctx.lineCap="round";
+
+ctx.beginPath();
+
+ctx.moveTo(t.x1,t.y1);
+
+ctx.lineTo(t.x2,t.y2);
+
+ctx.stroke();
+
+ctx.strokeStyle="#ffffff";
+
+ctx.lineWidth=2;
+
+ctx.beginPath();
+
+ctx.moveTo(t.x1,t.y1);
+
+ctx.lineTo(t.x2,t.y2);
+
+ctx.stroke();
+
+ctx.restore();
+
+});
+
+
+/* 粒子 */
+
+particles.forEach(p=>{
+
+ctx.save();
+
+ctx.globalAlpha=Math.min(
+1,
+p.life/.25
+);
+
+ctx.fillStyle="#ffd36a";
+
+ctx.beginPath();
+
+ctx.arc(
+p.x,
+p.y,
+p.size,
+0,
+Math.PI*2
+);
+
+ctx.fill();
+
+ctx.restore();
+
+});
+
+
+/* 受击屏幕效果 */
+
+if(damageFlash>0){
+
+ctx.fillStyle="rgba(255,0,0,"+
+(damageFlash*.65)+")";
+
+ctx.fillRect(0,0,W,H);
+
+}
+
 }
 
 
-/* =====================
+/* =========================
+   更新视觉效果
+========================= */
+
+function updateEffects(dt){
+
+tracers.forEach(t=>{
+
+t.life-=dt;
+
+});
+
+tracers=tracers.filter(t=>t.life>0);
+
+
+particles.forEach(p=>{
+
+p.x+=p.vx*dt;
+
+p.y+=p.vy*dt;
+
+p.life-=dt;
+
+p.vy+=180*dt;
+
+});
+
+particles=particles.filter(p=>p.life>0);
+
+}
+
+
+/* =========================
    游戏主循环
-===================== */
+========================= */
 
 function loop(time){
 
 if(!running)return;
 
-let dt=Math.min(.05,(time-last)/1000);
+let dt=Math.min(
+.05,
+(time-last)/1000
+);
 
 last=time;
 
-let speed=sprint?7:4;
-
 
 /* 玩家移动 */
+
+let speed=sprint?8:4.5;
 
 player.x+=
 Math.sin(player.a)*move.y*speed*dt+
@@ -950,6 +1629,7 @@ player.reserve
 );
 
 player.ammo+=n;
+
 player.reserve-=n;
 
 updateHUD();
@@ -958,35 +1638,44 @@ updateHUD();
 
 }
 
+
+/* 特效计时 */
+
 flash=Math.max(0,flash-dt);
+
+damageFlash=Math.max(0,damageFlash-dt*2);
 
 
 /* 生成敌人 */
 
 spawn-=dt;
 
-if(spawn<=0&&enemies.length<6){
+if(spawn<=0&&enemies.length<8){
 
 spawnEnemy();
 
-spawn=1.8+Math.random()*1.5;
+spawn=1.5+Math.random()*1.5;
 
 }
 
 
-/* AI */
+/* AI行为 */
 
 enemies.forEach(e=>{
 
 let dx=player.x-e.x;
+
 let dy=player.y-e.y;
 
 let d=Math.hypot(dx,dy);
 
-if(d>2.5){
+e.flash=Math.max(0,e.flash-dt);
 
-e.x+=dx/d*dt*.5;
-e.y+=dy/d*dt*.5;
+if(d>3){
+
+e.x+=dx/d*e.speed*dt;
+
+e.y+=dy/d*e.speed*dt;
 
 }else{
 
@@ -996,7 +1685,12 @@ if(e.attack<=0){
 
 e.attack=1.5;
 
-player.hp=Math.max(0,player.hp-7);
+player.hp=Math.max(
+0,
+player.hp-7
+);
+
+damageFlash=.3;
 
 updateHUD();
 
@@ -1013,6 +1707,13 @@ finish();
 });
 
 
+/* 更新特效 */
+
+updateEffects(dt);
+
+
+/* 绘制 */
+
 drawScene();
 
 if(running){
@@ -1024,11 +1725,12 @@ requestAnimationFrame(loop);
 }
 
 
-/* =====================
+/* =========================
    虚拟摇杆
-===================== */
+========================= */
 
 const stick=document.getElementById("stick");
+
 const knob=document.getElementById("knob");
 
 let joyId=null;
@@ -1055,29 +1757,35 @@ joyMove(e);
 
 });
 
+
 function joyMove(e){
 
 let r=stick.getBoundingClientRect();
 
 let dx=e.clientX-(r.left+r.width/2);
+
 let dy=e.clientY-(r.top+r.height/2);
 
 let d=Math.hypot(dx,dy);
 
-if(d>40){
+if(d>45){
 
-dx=dx/d*40;
-dy=dy/d*40;
+dx=dx/d*45;
+
+dy=dy/d*45;
+
+}
+
+knob.style.left=(48+dx)+"px";
+
+knob.style.top=(48+dy)+"px";
+
+move.x=dx/45;
+
+move.y=-dy/45;
 
 }
 
-knob.style.left=(39+dx)+"px";
-knob.style.top=(39+dy)+"px";
-
-move.x=dx/40;
-move.y=-dy/40;
-
-}
 
 function joyEnd(e){
 
@@ -1087,22 +1795,25 @@ joyId=null;
 
 move={x:0,y:0};
 
-knob.style.left="39px";
-knob.style.top="39px";
+knob.style.left="48px";
+
+knob.style.top="48px";
 
 }
 
 stick.addEventListener("pointerup",joyEnd);
+
 stick.addEventListener("pointercancel",joyEnd);
 
 
-/* =====================
+/* =========================
    视角控制
-===================== */
+========================= */
 
 const aim=document.getElementById("aim");
 
 let aimId=null;
+
 let lastX=0;
 
 aim.addEventListener("pointerdown",e=>{
@@ -1142,6 +1853,53 @@ aim.addEventListener("pointercancel",()=>{
 aimId=null;
 
 });
+
+
+/* =========================
+   自动射击按住功能
+========================= */
+
+let fireTimer=null;
+
+const fireButton=document.getElementById("fire");
+
+fireButton.addEventListener("pointerdown",e=>{
+
+if(!running)return;
+
+e.preventDefault();
+
+shoot();
+
+fireTimer=setInterval(()=>{
+
+if(running){
+
+shoot();
+
+}
+
+},180);
+
+});
+
+function stopFire(){
+
+if(fireTimer){
+
+clearInterval(fireTimer);
+
+fireTimer=null;
+
+}
+
+}
+
+fireButton.addEventListener("pointerup",stopFire);
+
+fireButton.addEventListener("pointercancel",stopFire);
+
+fireButton.addEventListener("pointerleave",stopFire);
 
 </script>
 

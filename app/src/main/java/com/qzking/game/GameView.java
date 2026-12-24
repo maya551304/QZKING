@@ -1601,8 +1601,8 @@ public class GameView extends View {
         // 左侧摇杆
 
         p.setColor(
-            0x553FFFFFF
-        );
+    0x55FFFFFF
+);
 
         c.drawCircle(
             90,

@@ -1,10 +1,9 @@
 package com.qzking.game;
 
-import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.RectF;
+import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 
@@ -13,13 +12,12 @@ import java.util.Random;
 
 public class GameView extends View {
 
-    // =====================================
-    // QZKING V3.1 GAME ENGINE
-    // =====================================
+    // QZKING V3.2 GAME ENGINE
 
     MainActivity host;
 
     boolean active = true;
+    boolean gameFinished = false;
 
     Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -32,6 +30,12 @@ public class GameView extends View {
 
     long lastTime;
 
+    static final float MAP_W = 2200f;
+    static final float MAP_H = 1400f;
+
+    static final float SPAWN_X = 1100f;
+    static final float SPAWN_Y = 650f;
+
     int playerHP = 100;
     int playerArmor;
 
@@ -43,16 +47,20 @@ public class GameView extends View {
 
     int maxScore = 30;
 
-    float playerX = 1100;
-    float playerY = 800;
+    float playerX = SPAWN_X;
+    float playerY = SPAWN_Y;
 
     float cameraX;
     float cameraY;
 
-    float playerSpeed = 260;
+    float playerSpeed = 260f;
 
-    float aimX = 0;
-    float aimY = -1;
+    float aimX = 0f;
+    float aimY = -1f;
+
+    // 瞄准变量
+    float lastAimX = 0f;
+    float lastAimY = 0f;
 
     boolean firing = false;
     boolean sprinting = false;
@@ -67,6 +75,9 @@ public class GameView extends View {
     int ammo;
     int reserveAmmo;
 
+    int[] slotAmmo = new int[4];
+    int[] slotReserve = new int[4];
+
     boolean reloading = false;
 
     long reloadEnd;
@@ -74,22 +85,22 @@ public class GameView extends View {
 
     float damageFlash;
     float gameTime;
-
-    boolean gameFinished = false;
+    float cameraShake;
 
     int joyPointer = -1;
     int aimPointer = -1;
     int firePointer = -1;
 
-    float cameraShake;
-
-    // UI尺寸统一放大
     float characterSize = 110f;
     float playerCharacterSize = 125f;
     float bulletSize = 14f;
 
+    int enemySerial = 0;
+
+    long respawnProtection = 0;
+
     // =====================================
-    // 数据结构
+    // 人物数据
     // =====================================
 
     class Fighter {
@@ -97,15 +108,15 @@ public class GameView extends View {
         float x;
         float y;
 
-        float hp = 100;
-        float armor;
+        float hp = 100f;
+        float armor = 50f;
 
         float speed;
 
         float attackTimer;
         float shootTimer;
 
-        float radius = 35;
+        float radius = 35f;
 
         boolean enemy;
         boolean player;
@@ -134,8 +145,14 @@ public class GameView extends View {
             this.role = role;
 
             speed = 100 + random.nextInt(45);
+
+            shootTimer = 0.5f + random.nextFloat();
         }
     }
+
+    // =====================================
+    // 子弹数据
+    // =====================================
 
     class Bullet {
 
@@ -150,6 +167,7 @@ public class GameView extends View {
         float life = 2.5f;
 
         boolean enemy;
+        boolean fromPlayer;
 
         float radius = bulletSize;
 
@@ -159,7 +177,8 @@ public class GameView extends View {
                 float vx,
                 float vy,
                 float damage,
-                boolean enemy
+                boolean enemy,
+                boolean fromPlayer
         ) {
 
             this.x = x;
@@ -171,14 +190,18 @@ public class GameView extends View {
             this.damage = damage;
 
             this.enemy = enemy;
+            this.fromPlayer = fromPlayer;
         }
     }
+
+    // =====================================
+    // 障碍物数据
+    // =====================================
 
     class Obstacle {
 
         float x;
         float y;
-
         float w;
         float h;
 
@@ -226,31 +249,25 @@ public class GameView extends View {
 
         setBackgroundColor(Color.BLACK);
 
-        playerArmor =
-                host.currentArmor().durability;
-
         initMap();
         initPlayer();
         initTeams();
         initWeapon();
 
-        lastTime =
-                System.currentTimeMillis();
+        lastTime = SystemClock.uptimeMillis();
     }
 
     // =====================================
     // HUD刷新
-    // 修复之前的 updateHUD() 编译错误
     // =====================================
 
     void updateHUD() {
 
         postInvalidateOnAnimation();
-
     }
 
     // =====================================
-    // 地图
+    // 初始化地图
     // =====================================
 
     void initMap() {
@@ -288,8 +305,8 @@ public class GameView extends View {
 
     void initPlayer() {
 
-        playerX = 1100;
-        playerY = 800;
+        playerX = SPAWN_X;
+        playerY = SPAWN_Y;
 
         playerHP = 100;
 
@@ -308,6 +325,7 @@ public class GameView extends View {
         cameraShake = 0;
 
         gameFinished = false;
+        active = true;
 
         moveX = 0;
         moveY = 0;
@@ -318,12 +336,18 @@ public class GameView extends View {
         aimX = 0;
         aimY = -1;
 
+        lastAimX = 0;
+        lastAimY = 0;
+
         joyPointer = -1;
         aimPointer = -1;
         firePointer = -1;
 
         cameraX = 0;
         cameraY = 0;
+
+        respawnProtection =
+                SystemClock.uptimeMillis() + 1500;
     }
 
     // =====================================
@@ -335,6 +359,8 @@ public class GameView extends View {
         fighters.clear();
         bullets.clear();
 
+        enemySerial = 0;
+
         if (
                 mode == MainActivity.MODE_TEAM ||
                 mode == MainActivity.MODE_ELIMINATION
@@ -342,10 +368,13 @@ public class GameView extends View {
 
             for (int i = 0; i < 4; i++) {
 
+                float x = 850 + i * 160;
+                float y = 700;
+
                 fighters.add(
                         new Fighter(
-                                850 + i * 110,
-                                850 + (i % 2) * 120,
+                                x,
+                                y,
                                 false,
                                 false,
                                 "BLUE-0" + (i + 1),
@@ -362,16 +391,7 @@ public class GameView extends View {
 
         for (int i = 0; i < enemyCount; i++) {
 
-            fighters.add(
-                    new Fighter(
-                            400 + random.nextInt(1300),
-                            150 + random.nextInt(400),
-                            true,
-                            false,
-                            "RED-0" + (i + 1),
-                            random.nextInt(5)
-                    )
-            );
+            spawnEnemy();
         }
     }
 
@@ -381,13 +401,23 @@ public class GameView extends View {
 
     void initWeapon() {
 
+        for (int i = 0; i < 4; i++) {
+
+            MainActivity.Weapon w =
+                    host.getSlotWeapon(i);
+
+            slotAmmo[i] = w.magazine;
+
+            slotReserve[i] = w.magazine * 3;
+        }
+
         currentSlot = 0;
 
-        weapon = host.getSlotWeapon(currentSlot);
+        weapon = host.getSlotWeapon(0);
 
-        ammo = weapon.magazine;
+        ammo = slotAmmo[0];
 
-        reserveAmmo = weapon.magazine * 3;
+        reserveAmmo = slotReserve[0];
 
         reloading = false;
 
@@ -409,15 +439,21 @@ public class GameView extends View {
             return;
         }
 
+        slotAmmo[currentSlot] = ammo;
+
+        slotReserve[currentSlot] = reserveAmmo;
+
         currentSlot = slot;
 
         weapon = host.getSlotWeapon(slot);
 
-        ammo = weapon.magazine;
+        ammo = slotAmmo[slot];
 
-        reserveAmmo = weapon.magazine * 3;
+        reserveAmmo = slotReserve[slot];
 
         reloading = false;
+
+        reloadEnd = 0;
 
         updateHUD();
     }
@@ -427,6 +463,10 @@ public class GameView extends View {
     // =====================================
 
     void reloadWeapon() {
+
+        if (!active || gameFinished) {
+            return;
+        }
 
         if (reloading) {
             return;
@@ -447,7 +487,7 @@ public class GameView extends View {
         reloading = true;
 
         reloadEnd =
-                System.currentTimeMillis()
+                SystemClock.uptimeMillis()
                         + weapon.reloadTime;
 
         updateHUD();
@@ -459,7 +499,10 @@ public class GameView extends View {
             return;
         }
 
-        if (System.currentTimeMillis() >= reloadEnd) {
+        if (
+                SystemClock.uptimeMillis()
+                        >= reloadEnd
+        ) {
 
             int needed =
                     weapon.magazine - ammo;
@@ -471,6 +514,10 @@ public class GameView extends View {
 
             reserveAmmo -= count;
 
+            slotAmmo[currentSlot] = ammo;
+
+            slotReserve[currentSlot] = reserveAmmo;
+
             reloading = false;
 
             updateHUD();
@@ -478,7 +525,7 @@ public class GameView extends View {
     }
 
     // =====================================
-    // 射击
+    // 玩家射击
     // =====================================
 
     void shoot() {
@@ -491,16 +538,15 @@ public class GameView extends View {
             return;
         }
 
-        long now =
-                System.currentTimeMillis();
+        long now = SystemClock.uptimeMillis();
 
         if (now - lastShot < weapon.interval) {
             return;
         }
 
-        lastShot = now;
-
         if (weapon.type == MainActivity.KNIFE) {
+
+            lastShot = now;
 
             knifeAttack();
 
@@ -514,7 +560,11 @@ public class GameView extends View {
             return;
         }
 
+        lastShot = now;
+
         ammo--;
+
+        slotAmmo[currentSlot] = ammo;
 
         float spread =
                 weapon.type == MainActivity.SNIPER
@@ -525,33 +575,34 @@ public class GameView extends View {
                 (float) Math.atan2(aimY, aimX);
 
         angle +=
-                (random.nextFloat() - 0.5f) * spread;
+                (random.nextFloat() - 0.5f)
+                        * spread;
 
         float vx =
-                (float) Math.cos(angle) * 1050;
+                (float) Math.cos(angle) * 1050f;
 
         float vy =
-                (float) Math.sin(angle) * 1050;
+                (float) Math.sin(angle) * 1050f;
 
         bullets.add(
                 new Bullet(
-                        playerX,
-                        playerY,
+                        playerX + aimX * 40,
+                        playerY + aimY * 40,
                         vx,
                         vy,
                         weapon.damage,
-                        false
+                        false,
+                        true
                 )
         );
 
-        cameraShake = 4;
+        cameraShake = 4f;
 
         updateHUD();
     }
 
     // =====================================
     // 近战攻击
-    // 修复击杀时修改集合的问题
     // =====================================
 
     void knifeAttack() {
@@ -561,68 +612,105 @@ public class GameView extends View {
 
         for (Fighter f : targets) {
 
+            if (gameFinished) {
+                break;
+            }
+
             if (f.dead || !f.enemy) {
                 continue;
             }
 
-            float d =
-                    distance(
-                            f.x,
-                            f.y,
-                            playerX,
-                            playerY
-                    );
+            float d = distance(
+                    f.x,
+                    f.y,
+                    playerX,
+                    playerY
+            );
 
-            if (d < 130) {
+            if (
+                    d < 130 &&
+                    !lineBlocked(
+                            playerX,
+                            playerY,
+                            f.x,
+                            f.y
+                    )
+            ) {
 
                 f.hp -= weapon.damage;
 
                 if (f.hp <= 0) {
-                    killEnemy(f);
+
+                    killEnemy(f, true);
                 }
             }
         }
+
+        cameraShake = 3;
+
+        updateHUD();
     }
 
     // =====================================
-    // 击杀敌人
+    // 击杀处理
     // =====================================
 
     void killEnemy(Fighter f) {
 
-        if (f.dead) {
+        killEnemy(f, true);
+    }
+
+    void killEnemy(
+            Fighter f,
+            boolean fromPlayer
+    ) {
+
+        if (f.dead || gameFinished) {
             return;
         }
 
         f.dead = true;
 
-        kills++;
-
         blueScore++;
 
-        host.totalKills++;
+        if (fromPlayer) {
 
-        host.points += 10;
+            kills++;
 
-        host.saveGame();
+            host.totalKills++;
+
+            host.points += 10;
+
+            host.saveGame();
+        }
 
         updateHUD();
 
-        if (
+        if (mode == MainActivity.MODE_ELIMINATION) {
+
+            boolean enemyAlive = false;
+
+            for (Fighter e : fighters) {
+
+                if (e.enemy && !e.dead) {
+
+                    enemyAlive = true;
+
+                    break;
+                }
+            }
+
+            if (!enemyAlive) {
+
+                finishGame(true);
+            }
+
+        } else if (
                 mode != MainActivity.MODE_TRAINING &&
                 blueScore >= maxScore
         ) {
 
             finishGame(true);
-
-        }
-
-        if (
-                mode != MainActivity.MODE_ELIMINATION &&
-                !gameFinished
-        ) {
-
-            spawnEnemy();
         }
     }
 
@@ -632,13 +720,38 @@ public class GameView extends View {
 
     void spawnEnemy() {
 
-        float x =
-                random.nextBoolean()
-                        ? 200
-                        : 2000;
+        float x = 200;
+        float y = 200;
 
-        float y =
-                150 + random.nextInt(1100);
+        for (int i = 0; i < 40; i++) {
+
+            x = random.nextBoolean()
+                    ? 180 + random.nextInt(220)
+                    : 1800 + random.nextInt(220);
+
+            y = 120 + random.nextInt(1100);
+
+            if (
+                    !blocked(x, y, 40) &&
+                    distance(
+                            x,
+                            y,
+                            playerX,
+                            playerY
+                    ) > 450
+            ) {
+
+                break;
+            }
+        }
+
+        if (blocked(x, y, 40)) {
+
+            x = 200;
+            y = 200;
+        }
+
+        enemySerial++;
 
         fighters.add(
                 new Fighter(
@@ -646,7 +759,7 @@ public class GameView extends View {
                         y,
                         true,
                         false,
-                        "RED-" + (fighters.size() + 1),
+                        "RED-" + enemySerial,
                         random.nextInt(5)
                 )
         );
@@ -664,12 +777,23 @@ public class GameView extends View {
         float d =
                 (float) Math.hypot(dx, dy);
 
-        if (d > 750) {
+        if (d > 750 || d < 1) {
             return;
         }
 
-        float vx = dx / Math.max(1, d) * 550;
-        float vy = dy / Math.max(1, d) * 550;
+        if (
+                lineBlocked(
+                        enemy.x,
+                        enemy.y,
+                        playerX,
+                        playerY
+                )
+        ) {
+            return;
+        }
+
+        float vx = dx / d * 550f;
+        float vy = dy / d * 550f;
 
         bullets.add(
                 new Bullet(
@@ -677,8 +801,9 @@ public class GameView extends View {
                         enemy.y,
                         vx,
                         vy,
-                        7,
-                        true
+                        7f,
+                        true,
+                        false
                 )
         );
     }
@@ -708,31 +833,37 @@ public class GameView extends View {
             float d =
                     (float) Math.hypot(dx, dy);
 
-            if (d > 180) {
+            boolean visible =
+                    !lineBlocked(
+                            f.x,
+                            f.y,
+                            playerX,
+                            playerY
+                    );
 
-                f.x +=
-                        dx / Math.max(1, d)
-                                * f.speed * dt;
+            if (d > 220 || !visible) {
 
-                f.y +=
-                        dy / Math.max(1, d)
-                                * f.speed * dt;
+                moveFighter(
+                        f,
+                        dx,
+                        dy,
+                        dt
+                );
             }
 
             f.shootTimer -= dt;
 
-            if (f.shootTimer <= 0 && d < 650) {
+            if (
+                    f.shootTimer <= 0 &&
+                    d < 650 &&
+                    visible
+            ) {
 
                 f.shootTimer =
                         1.2f + random.nextFloat();
 
                 enemyShoot(f);
             }
-
-            avoidObstacles(f);
-
-            f.x = clamp(f.x, 40, 2160);
-            f.y = clamp(f.y, 40, 1360);
         }
     }
 
@@ -740,11 +871,14 @@ public class GameView extends View {
     // 蓝队AI
     // =====================================
 
-    void updateAlly(Fighter f, float dt) {
+    void updateAlly(
+            Fighter f,
+            float dt
+    ) {
 
         Fighter target = null;
 
-        float nearest = 99999;
+        float nearest = Float.MAX_VALUE;
 
         for (Fighter e : fighters) {
 
@@ -752,13 +886,12 @@ public class GameView extends View {
                 continue;
             }
 
-            float d =
-                    distance(
-                            f.x,
-                            f.y,
-                            e.x,
-                            e.y
-                    );
+            float d = distance(
+                    f.x,
+                    f.y,
+                    e.x,
+                    e.y
+            );
 
             if (d < nearest) {
 
@@ -775,20 +908,37 @@ public class GameView extends View {
         float dx = target.x - f.x;
         float dy = target.y - f.y;
 
-        if (nearest > 260) {
+        boolean visible =
+                !lineBlocked(
+                        f.x,
+                        f.y,
+                        target.x,
+                        target.y
+                );
 
-            f.x += dx / nearest * f.speed * dt;
-            f.y += dy / nearest * f.speed * dt;
+        if (nearest > 260 || !visible) {
+
+            moveFighter(
+                    f,
+                    dx,
+                    dy,
+                    dt
+            );
         }
 
         f.shootTimer -= dt;
 
-        if (f.shootTimer <= 0 && nearest < 600) {
+        if (
+                f.shootTimer <= 0 &&
+                nearest < 600 &&
+                nearest > 1 &&
+                visible
+        ) {
 
             f.shootTimer = 1.1f;
 
-            float vx = dx / nearest * 650;
-            float vy = dy / nearest * 650;
+            float vx = dx / nearest * 650f;
+            float vy = dy / nearest * 650f;
 
             bullets.add(
                     new Bullet(
@@ -796,46 +946,142 @@ public class GameView extends View {
                             f.y,
                             vx,
                             vy,
-                            15,
+                            15f,
+                            false,
                             false
                     )
             );
         }
-
-        avoidObstacles(f);
     }
 
     // =====================================
-    // 障碍物碰撞
+    // AI移动与障碍物
     // =====================================
 
-    void avoidObstacles(Fighter f) {
+    void moveFighter(
+            Fighter f,
+            float dx,
+            float dy,
+            float dt
+    ) {
+
+        float d =
+                (float) Math.hypot(dx, dy);
+
+        if (d < 1) {
+            return;
+        }
+
+        float sx = dx / d * f.speed * dt;
+        float sy = dy / d * f.speed * dt;
+
+        float oldX = f.x;
+        float oldY = f.y;
+
+        float nx = clamp(
+                f.x + sx,
+                40,
+                MAP_W - 40
+        );
+
+        if (!blocked(nx, f.y, f.radius)) {
+
+            f.x = nx;
+        }
+
+        float ny = clamp(
+                f.y + sy,
+                40,
+                MAP_H - 40
+        );
+
+        if (!blocked(f.x, ny, f.radius)) {
+
+            f.y = ny;
+        }
+
+        if (
+                Math.abs(f.x - oldX) < 0.01f &&
+                Math.abs(f.y - oldY) < 0.01f
+        ) {
+
+            float side =
+                    f.role % 2 == 0 ? 1f : -1f;
+
+            nx = clamp(
+                    f.x - sy * side,
+                    40,
+                    MAP_W - 40
+            );
+
+            ny = clamp(
+                    f.y + sx * side,
+                    40,
+                    MAP_H - 40
+            );
+
+            if (!blocked(nx, ny, f.radius)) {
+
+                f.x = nx;
+                f.y = ny;
+            }
+        }
+    }
+
+    // =====================================
+    // 障碍物检测
+    // =====================================
+
+    boolean blocked(
+            float x,
+            float y,
+            float radius
+    ) {
 
         for (Obstacle o : obstacles) {
 
             if (
-                    f.x > o.x - 35 &&
-                    f.x < o.x + o.w + 35 &&
-                    f.y > o.y - 35 &&
-                    f.y < o.y + o.h + 35
+                    x > o.x - radius &&
+                    x < o.x + o.w + radius &&
+                    y > o.y - radius &&
+                    y < o.y + o.h + radius
             ) {
 
-                float cx = o.x + o.w / 2;
-                float cy = o.y + o.h / 2;
-
-                float dx = f.x - cx;
-                float dy = f.y - cy;
-
-                if (Math.abs(dx) > Math.abs(dy)) {
-
-                    f.x += Math.signum(dx) * 12;
-
-                } else {
-
-                    f.y += Math.signum(dy) * 12;
-                }
+                return true;
             }
         }
+
+        return false;
+    }
+
+    boolean lineBlocked(
+            float x1,
+            float y1,
+            float x2,
+            float y2
+    ) {
+
+        float d = distance(x1, y1, x2, y2);
+
+        int steps = Math.max(
+                1,
+                (int) Math.ceil(d / 12f)
+        );
+
+        for (int i = 0; i <= steps; i++) {
+
+            float t = i / (float) steps;
+
+            float x = x1 + (x2 - x1) * t;
+            float y = y1 + (y2 - y1) * t;
+
+            if (blocked(x, y, 0)) {
+
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // =====================================
@@ -850,83 +1096,151 @@ public class GameView extends View {
                 i--
         ) {
 
-            Bullet b = bullets.get(i);
+            if (gameFinished) {
+                break;
+            }
 
-            b.x += b.vx * dt;
-            b.y += b.vy * dt;
+            Bullet b = bullets.get(i);
 
             b.life -= dt;
 
-            if (
-                    b.life <= 0 ||
-                    b.x < 0 ||
-                    b.x > 2200 ||
-                    b.y < 0 ||
-                    b.y > 1400
-            ) {
+            if (b.life <= 0) {
 
                 bullets.remove(i);
 
                 continue;
             }
 
+            float dx = b.vx * dt;
+            float dy = b.vy * dt;
+
+            int steps = Math.max(
+                    1,
+                    (int) Math.ceil(
+                            Math.hypot(dx, dy) / 10f
+                    )
+            );
+
             boolean hit = false;
 
-            if (b.enemy) {
+            for (int s = 0; s < steps; s++) {
 
-                float d =
-                        distance(
-                                b.x,
-                                b.y,
-                                playerX,
-                                playerY
-                        );
+                b.x += dx / steps;
+                b.y += dy / steps;
 
-                if (d < 48) {
-
-                    damagePlayer(b.damage);
+                if (
+                        b.x < 0 ||
+                        b.x > MAP_W ||
+                        b.y < 0 ||
+                        b.y > MAP_H ||
+                        blocked(b.x, b.y, 0)
+                ) {
 
                     hit = true;
+
+                    break;
                 }
 
-            } else {
+                if (b.enemy) {
 
-                for (Fighter f : fighters) {
-
-                    if (f.dead) {
-                        continue;
-                    }
-
-                    if (b.enemy == f.enemy) {
-                        continue;
-                    }
-
-                    float d =
-                            distance(
-                                    b.x,
-                                    b.y,
-                                    f.x,
-                                    f.y
-                            );
+                    float d = distance(
+                            b.x,
+                            b.y,
+                            playerX,
+                            playerY
+                    );
 
                     if (d < 48) {
 
-                        f.hp -= b.damage;
-
-                        if (f.hp <= 0 && f.enemy) {
-
-                            killEnemy(f);
-                        }
+                        damagePlayer(b.damage);
 
                         hit = true;
 
+                        break;
+                    }
+
+                } else {
+
+                    for (Fighter f : fighters) {
+
+                        if (f.dead || !f.enemy) {
+                            continue;
+                        }
+
+                        float d = distance(
+                                b.x,
+                                b.y,
+                                f.x,
+                                f.y
+                        );
+
+                        if (d < 48) {
+
+                            f.hp -= b.damage;
+
+                            if (f.hp <= 0) {
+
+                                killEnemy(
+                                        f,
+                                        b.fromPlayer
+                                );
+                            }
+
+                            hit = true;
+
+                            break;
+                        }
+                    }
+
+                    if (hit) {
                         break;
                     }
                 }
             }
 
             if (hit) {
+
                 bullets.remove(i);
+            }
+        }
+    }
+
+    // =====================================
+    // 清理死亡敌人
+    // =====================================
+
+    void updateRespawn() {
+
+        if (gameFinished) {
+            return;
+        }
+
+        int removedEnemies = 0;
+
+        for (
+                int i = fighters.size() - 1;
+                i >= 0;
+                i--
+        ) {
+
+            Fighter f = fighters.get(i);
+
+            if (f.dead) {
+
+                if (f.enemy) {
+
+                    removedEnemies++;
+                }
+
+                fighters.remove(i);
+            }
+        }
+
+        if (mode != MainActivity.MODE_ELIMINATION) {
+
+            for (int i = 0; i < removedEnemies; i++) {
+
+                spawnEnemy();
             }
         }
     }
@@ -941,32 +1255,49 @@ public class GameView extends View {
             return;
         }
 
-        float reduction =
-                host.currentArmor().reduction;
+        if (
+                SystemClock.uptimeMillis()
+                        < respawnProtection
+        ) {
+            return;
+        }
+
+        float reduction = 0;
+
+        if (playerArmor > 0) {
+
+            reduction = clamp(
+                    host.currentArmor().reduction,
+                    0,
+                    0.95f
+            );
+        }
 
         float actual =
                 damage * (1 - reduction);
 
         if (playerArmor > 0) {
 
-            int absorb =
-                    Math.min(
-                            playerArmor,
-                            (int) Math.ceil(actual * 0.65f)
-                    );
+            int absorb = Math.min(
+                    playerArmor,
+                    (int) (actual * 0.65f)
+            );
 
             playerArmor -= absorb;
 
             actual -= absorb;
         }
 
-        playerHP -= (int) Math.ceil(actual);
+        playerHP -=
+                (int) Math.ceil(
+                        Math.max(0, actual)
+                );
 
         playerHP = Math.max(0, playerHP);
 
         damageFlash = 0.4f;
 
-        cameraShake = 8;
+        cameraShake = 8f;
 
         updateHUD();
 
@@ -976,15 +1307,41 @@ public class GameView extends View {
 
             redScore++;
 
-            if (mode == MainActivity.MODE_TRAINING) {
+            if (
+                    mode == MainActivity.MODE_TRAINING ||
+                    mode == MainActivity.MODE_TEAM
+            ) {
+
+                if (
+                        mode == MainActivity.MODE_TEAM &&
+                        redScore >= maxScore
+                ) {
+
+                    finishGame(false);
+
+                    return;
+                }
 
                 playerHP = 100;
 
                 playerArmor =
                         host.currentArmor().durability;
 
-                playerX = 1100;
-                playerY = 800;
+                playerX = SPAWN_X;
+                playerY = SPAWN_Y;
+
+                respawnProtection =
+                        SystemClock.uptimeMillis() + 2000;
+
+                reloading = false;
+
+                ammo = weapon.magazine;
+
+                slotAmmo[currentSlot] = ammo;
+
+                damageFlash = 0;
+
+                updateCamera();
 
             } else {
 
@@ -1007,6 +1364,11 @@ public class GameView extends View {
 
         active = false;
 
+        firing = false;
+
+        moveX = 0;
+        moveY = 0;
+
         if (victory) {
 
             host.totalWins++;
@@ -1018,56 +1380,65 @@ public class GameView extends View {
             host.totalLosses++;
 
             host.points =
-                    Math.max(0, host.points - 20);
+                    Math.max(
+                            0,
+                            host.points - 20
+                    );
         }
 
         host.saveGame();
 
-        new android.app.AlertDialog.Builder(host)
+        post(() -> {
 
-                .setTitle(
-                        victory
-                                ? "任务胜利"
-                                : "任务失败"
-                )
+            if (!isAttachedToWindow()) {
+                return;
+            }
 
-                .setMessage(
-                        "击败敌人：" + kills +
-                                "\n蓝队得分：" + blueScore +
-                                "\n红队得分：" + redScore +
-                                "\n当前段位：" + host.rankName() +
-                                "\n当前积分：" + host.points
-                )
+            new android.app.AlertDialog.Builder(host)
 
-                .setPositiveButton(
-                        "返回大厅",
-                        (d, w) -> host.showMenu()
-                )
+                    .setTitle(
+                            victory
+                                    ? "任务胜利"
+                                    : "任务失败"
+                    )
 
-                .setNegativeButton(
-                        "重新开始",
-                        (d, w) -> {
+                    .setMessage(
+                            "击杀：" + kills +
+                            "\n死亡：" + deaths +
+                            "\n蓝队得分：" + blueScore +
+                            "\n红队得分：" + redScore +
+                            "\n当前段位：" + host.rankName() +
+                            "\n当前积分：" + host.points
+                    )
 
-                            active = true;
+                    .setPositiveButton(
+                            "返回大厅",
+                            (d, w) -> host.showMenu()
+                    )
 
-                            initPlayer();
+                    .setNegativeButton(
+                            "重新开始",
+                            (d, w) -> {
 
-                            initTeams();
+                                initPlayer();
 
-                            initWeapon();
+                                initTeams();
 
-                            lastTime =
-                                    System.currentTimeMillis();
+                                initWeapon();
 
-                            updateHUD();
-                        }
-                )
+                                lastTime =
+                                        SystemClock.uptimeMillis();
 
-                .setOnCancelListener(
-                        d -> host.showMenu()
-                )
+                                updateHUD();
+                            }
+                    )
 
-                .show();
+                    .setOnCancelListener(
+                            d -> host.showMenu()
+                    )
+
+                    .show();
+        });
     }
 
     // =====================================
@@ -1106,31 +1477,28 @@ public class GameView extends View {
     void updatePlayer(float dt) {
 
         float speed =
-                sprinting ? 390 : playerSpeed;
+                sprinting ? 390f : playerSpeed;
 
-        float oldX = playerX;
-        float oldY = playerY;
+        float nx = clamp(
+                playerX + moveX * speed * dt,
+                40,
+                MAP_W - 40
+        );
 
-        playerX += moveX * speed * dt;
-        playerY += moveY * speed * dt;
+        if (!blocked(nx, playerY, 40)) {
 
-        playerX = clamp(playerX, 30, 2170);
-        playerY = clamp(playerY, 30, 1370);
+            playerX = nx;
+        }
 
-        for (Obstacle o : obstacles) {
+        float ny = clamp(
+                playerY + moveY * speed * dt,
+                40,
+                MAP_H - 40
+        );
 
-            if (
-                    playerX > o.x - 40 &&
-                    playerX < o.x + o.w + 40 &&
-                    playerY > o.y - 40 &&
-                    playerY < o.y + o.h + 40
-            ) {
+        if (!blocked(playerX, ny, 40)) {
 
-                playerX = oldX;
-                playerY = oldY;
-
-                break;
-            }
+            playerY = ny;
         }
     }
 
@@ -1140,14 +1508,13 @@ public class GameView extends View {
 
     void updateGame() {
 
-        long now =
-                System.currentTimeMillis();
+        long now = SystemClock.uptimeMillis();
 
-        float dt =
-                Math.min(
-                        0.05f,
-                        (now - lastTime) / 1000f
-                );
+        float dt = clamp(
+                (now - lastTime) / 1000f,
+                0,
+                0.05f
+        );
 
         lastTime = now;
 
@@ -1163,17 +1530,30 @@ public class GameView extends View {
 
         updateBullets(dt);
 
+        if (gameFinished) {
+            return;
+        }
+
+        updateRespawn();
+
         updateReload();
 
         if (firing) {
+
             shoot();
         }
 
         damageFlash =
-                Math.max(0, damageFlash - dt);
+                Math.max(
+                        0,
+                        damageFlash - dt
+                );
 
         cameraShake =
-                Math.max(0, cameraShake - dt * 25);
+                Math.max(
+                        0,
+                        cameraShake - dt * 25
+                );
 
         updateCamera();
     }
@@ -1184,19 +1564,22 @@ public class GameView extends View {
 
     void updateCamera() {
 
-        cameraX = playerX - screenW / 2;
-        cameraY = playerY - screenH / 2;
+        cameraX =
+                playerX - screenW / 2;
+
+        cameraY =
+                playerY - screenH / 2;
 
         cameraX = clamp(
                 cameraX,
                 0,
-                Math.max(0, 2200 - screenW)
+                Math.max(0, MAP_W - screenW)
         );
 
         cameraY = clamp(
                 cameraY,
                 0,
-                Math.max(0, 1400 - screenH)
+                Math.max(0, MAP_H - screenH)
         );
     }
 
@@ -1222,11 +1605,11 @@ public class GameView extends View {
 
         if (cameraShake > 0) {
 
-            float shake = cameraShake;
-
             canvas.translate(
-                    random.nextFloat() * shake - shake / 2,
-                    random.nextFloat() * shake - shake / 2
+                    random.nextFloat() * cameraShake
+                            - cameraShake / 2,
+                    random.nextFloat() * cameraShake
+                            - cameraShake / 2
             );
         }
 
@@ -1239,6 +1622,8 @@ public class GameView extends View {
         drawFighters(canvas);
 
         drawPlayer(canvas);
+
+        drawAim(canvas);
 
         canvas.restore();
 
@@ -1268,7 +1653,7 @@ public class GameView extends View {
 
         if (active && !gameFinished) {
 
-            postInvalidateDelayed(16);
+            postInvalidateOnAnimation();
         }
     }
 
@@ -1288,9 +1673,12 @@ public class GameView extends View {
 
         p.setStrokeWidth(1);
 
+        float offsetX = cameraX % 65;
+        float offsetY = cameraY % 65;
+
         for (
-                int x = -100;
-                x < screenW + 100;
+                float x = -offsetX;
+                x < screenW;
                 x += 65
         ) {
 
@@ -1304,8 +1692,8 @@ public class GameView extends View {
         }
 
         for (
-                int y = -100;
-                y < screenH + 100;
+                float y = -offsetY;
+                y < screenH;
                 y += 65
         ) {
 
@@ -1320,7 +1708,7 @@ public class GameView extends View {
     }
 
     // =====================================
-    // 地图
+    // 地图绘制
     // =====================================
 
     void drawMap(Canvas c) {
@@ -1329,6 +1717,22 @@ public class GameView extends View {
 
             float x = o.x - cameraX;
             float y = o.y - cameraY;
+
+            p.setStyle(Paint.Style.FILL);
+
+            p.setColor(
+                    Color.argb(100, 0, 0, 0)
+            );
+
+            c.drawRoundRect(
+                    x + 8,
+                    y + 10,
+                    x + o.w + 8,
+                    y + o.h + 10,
+                    13,
+                    13,
+                    p
+            );
 
             p.setColor(
                     Color.rgb(62, 73, 84)
@@ -1367,7 +1771,7 @@ public class GameView extends View {
     }
 
     // =====================================
-    // 子弹
+    // 子弹绘制
     // =====================================
 
     void drawBullets(Canvas c) {
@@ -1381,6 +1785,16 @@ public class GameView extends View {
                     b.enemy
                             ? Color.rgb(255, 75, 75)
                             : Color.rgb(70, 210, 255)
+            );
+
+            p.setStrokeWidth(6);
+
+            c.drawLine(
+                    x - b.vx * 0.025f,
+                    y - b.vy * 0.025f,
+                    x,
+                    y,
+                    p
             );
 
             c.drawCircle(
@@ -1402,7 +1816,7 @@ public class GameView extends View {
     }
 
     // =====================================
-    // 人物
+    // AI人物绘制
     // =====================================
 
     void drawFighters(Canvas c) {
@@ -1434,7 +1848,7 @@ public class GameView extends View {
                     false,
                     f.role,
                     (int) f.hp,
-                    50
+                    (int) f.armor
             );
 
             drawName(
@@ -1448,13 +1862,35 @@ public class GameView extends View {
     }
 
     // =====================================
-    // 玩家
+    // 玩家绘制
     // =====================================
 
     void drawPlayer(Canvas c) {
 
         float x = playerX - cameraX;
         float y = playerY - cameraY;
+
+        if (
+                SystemClock.uptimeMillis()
+                        < respawnProtection
+        ) {
+
+            p.setColor(
+                    Color.argb(
+                            75,
+                            60,
+                            200,
+                            255
+                    )
+            );
+
+            c.drawCircle(
+                    x,
+                    y,
+                    70,
+                    p
+            );
+        }
 
         host.drawCharacter(
                 c,
@@ -1468,7 +1904,7 @@ public class GameView extends View {
                 playerArmor
         );
 
-        p.setColor(Color.WHITE);
+        p.setColor(Color.YELLOW);
 
         p.setTextSize(27);
 
@@ -1476,7 +1912,7 @@ public class GameView extends View {
 
         c.drawText(
                 "YOU",
-                x - 27,
+                x - p.measureText("YOU") / 2,
                 y - 140,
                 p
         );
@@ -1485,7 +1921,59 @@ public class GameView extends View {
     }
 
     // =====================================
-    // 名称
+    // 瞄准方向
+    // =====================================
+
+    void drawAim(Canvas c) {
+
+        float x = playerX - cameraX;
+        float y = playerY - cameraY;
+
+        p.setColor(
+                Color.argb(
+                        110,
+                        255,
+                        255,
+                        255
+                )
+        );
+
+        p.setStrokeWidth(3);
+
+        c.drawLine(
+                x + aimX * 65,
+                y + aimY * 65,
+                x + aimX * 180,
+                y + aimY * 180,
+                p
+        );
+
+        float cx = x + aimX * 180;
+        float cy = y + aimY * 180;
+
+        p.setColor(Color.WHITE);
+
+        p.setStrokeWidth(3);
+
+        c.drawLine(
+                cx - 13,
+                cy,
+                cx + 13,
+                cy,
+                p
+        );
+
+        c.drawLine(
+                cx,
+                cy - 13,
+                cx,
+                cy + 13,
+                p
+        );
+    }
+
+    // =====================================
+    // 名称标签
     // =====================================
 
     void drawName(
@@ -1520,7 +2008,7 @@ public class GameView extends View {
     }
 
     // =====================================
-    // HUD
+    // HUD界面
     // =====================================
 
     void drawHUD(Canvas c) {
@@ -1530,7 +2018,7 @@ public class GameView extends View {
                 10,
                 10,
                 260,
-                100
+                110
         );
 
         p.setTextSize(29);
@@ -1544,7 +2032,7 @@ public class GameView extends View {
         c.drawText(
                 "HP " + playerHP,
                 25,
-                47,
+                45,
                 p
         );
 
@@ -1555,18 +2043,52 @@ public class GameView extends View {
         c.drawText(
                 "护甲 " + playerArmor,
                 25,
-                88,
+                82,
                 p
         );
 
-        p.setColor(Color.WHITE);
+        p.setColor(
+                Color.rgb(40, 55, 65)
+        );
+
+        c.drawRect(
+                25,
+                94,
+                250,
+                105,
+                p
+        );
+
+        p.setColor(
+                Color.rgb(65, 230, 110)
+        );
+
+        c.drawRect(
+                25,
+                94,
+                25 + 225 * playerHP / 100f,
+                105,
+                p
+        );
+
+        drawPanel(
+                c,
+                screenW / 2 - 200,
+                10,
+                400,
+                95
+        );
+
+        p.setColor(
+                Color.rgb(70, 200, 255)
+        );
 
         p.setTextSize(30);
 
         c.drawText(
                 "BLUE " + blueScore,
-                screenW / 2 - 150,
-                50,
+                screenW / 2 - 175,
+                48,
                 p
         );
 
@@ -1577,49 +2099,95 @@ public class GameView extends View {
         c.drawText(
                 "RED " + redScore,
                 screenW / 2 + 45,
-                50,
+                48,
                 p
+        );
+
+        int minutes = (int) gameTime / 60;
+
+        int seconds = (int) gameTime % 60;
+
+        String time =
+                minutes + ":" +
+                        (seconds < 10 ? "0" : "") +
+                        seconds;
+
+        p.setColor(Color.WHITE);
+
+        p.setTextSize(22);
+
+        c.drawText(
+                time,
+                screenW / 2
+                        - p.measureText(time) / 2,
+                85,
+                p
+        );
+
+        p.setTextSize(24);
+
+        c.drawText(
+                "击杀 " + kills +
+                        "  死亡 " + deaths,
+                20,
+                150,
+                p
+        );
+
+        float panelX = screenW / 2 - 165;
+
+        drawPanel(
+                c,
+                panelX,
+                screenH - 100,
+                330,
+                85
         );
 
         p.setColor(Color.WHITE);
 
         p.setTextSize(25);
 
+        String weaponName = weapon.name;
+
         c.drawText(
-                weapon.name,
-                20,
-                screenH - 25,
+                weaponName,
+                screenW / 2
+                        - p.measureText(weaponName) / 2,
+                screenH - 30,
                 p
         );
 
-        p.setTextSize(27);
+        p.setTextSize(29);
+
+        String ammoText;
 
         if (weapon.type == MainActivity.KNIFE) {
 
-            c.drawText(
-                    "∞",
-                    20,
-                    screenH - 65,
-                    p
-            );
+            ammoText = "∞";
+
+        } else if (reloading) {
+
+            ammoText = "换弹中";
 
         } else {
 
-            c.drawText(
-                    reloading
-                            ? "换弹中"
-                            : ammo + "/" + reserveAmmo,
-                    20,
-                    screenH - 65,
-                    p
-            );
+            ammoText = ammo + "/" + reserveAmmo;
         }
+
+        c.drawText(
+                ammoText,
+                screenW / 2
+                        - p.measureText(ammoText) / 2,
+                screenH - 65,
+                p
+        );
 
         p.setFakeBoldText(false);
     }
 
     // =====================================
-    // 面板
+    // 半透明面板
     // =====================================
 
     void drawPanel(
@@ -1656,8 +2224,6 @@ public class GameView extends View {
 
     void drawControls(Canvas c) {
 
-        // 摇杆
-
         p.setColor(
                 Color.argb(
                         90,
@@ -1685,12 +2251,10 @@ public class GameView extends View {
 
         c.drawCircle(
                 90 + moveX * 45,
-                screenH - 95 - moveY * 45,
+                screenH - 95 + moveY * 45,
                 30,
                 p
         );
-
-        // 右侧按钮
 
         drawButton(
                 c,
@@ -1698,8 +2262,12 @@ public class GameView extends View {
                 screenH - 110,
                 105,
                 85,
-                "射击",
-                Color.rgb(175, 48, 48)
+                weapon.type == MainActivity.KNIFE
+                        ? "攻击"
+                        : "射击",
+                firing
+                        ? Color.rgb(230, 65, 65)
+                        : Color.rgb(175, 48, 48)
         );
 
         drawButton(
@@ -1734,41 +2302,34 @@ public class GameView extends View {
                         : Color.rgb(38, 72, 110)
         );
 
-        // 准星
+        String[] names = {
+                "步枪",
+                "狙击",
+                "手枪",
+                "刀"
+        };
 
-        float cx = screenW / 2;
-        float cy = screenH / 2;
+        for (int i = 0; i < 4; i++) {
 
-        p.setColor(Color.WHITE);
+            float x =
+                    screenW - 330 + i * 80;
 
-        p.setStrokeWidth(4);
-
-        c.drawLine(
-                cx - 18,
-                cy,
-                cx + 18,
-                cy,
-                p
-        );
-
-        c.drawLine(
-                cx,
-                cy - 18,
-                cx,
-                cy + 18,
-                p
-        );
-
-        c.drawCircle(
-                cx,
-                cy,
-                4,
-                p
-        );
+            drawButton(
+                    c,
+                    x,
+                    15,
+                    74,
+                    60,
+                    names[i],
+                    currentSlot == i
+                            ? Color.rgb(20, 145, 210)
+                            : Color.rgb(38, 72, 110)
+            );
+        }
     }
 
     // =====================================
-    // 按钮
+    // 按钮绘制
     // =====================================
 
     void drawButton(
@@ -1813,6 +2374,26 @@ public class GameView extends View {
     }
 
     // =====================================
+    // 按钮区域检测
+    // =====================================
+
+    boolean inside(
+            float x,
+            float y,
+            float bx,
+            float by,
+            float bw,
+            float bh
+    ) {
+
+        return
+                x >= bx &&
+                x <= bx + bw &&
+                y >= by &&
+                y <= by + bh;
+    }
+
+    // =====================================
     // 触摸控制
     // =====================================
 
@@ -1820,8 +2401,6 @@ public class GameView extends View {
     public boolean onTouchEvent(MotionEvent e) {
 
         int action = e.getActionMasked();
-
-        int index = e.getActionIndex();
 
         if (action == MotionEvent.ACTION_CANCEL) {
 
@@ -1839,14 +2418,17 @@ public class GameView extends View {
             return true;
         }
 
+        if (!active || gameFinished) {
+
+            return true;
+        }
+
+        int index = e.getActionIndex();
+
         float x = e.getX(index);
         float y = e.getY(index);
 
         int id = e.getPointerId(index);
-
-        if (!active) {
-            return true;
-        }
 
         switch (action) {
 
@@ -1854,9 +2436,33 @@ public class GameView extends View {
 
             case MotionEvent.ACTION_POINTER_DOWN:
 
+                // 快速切换武器
+
+                for (int i = 0; i < 4; i++) {
+
+                    if (
+                            inside(
+                                    x,
+                                    y,
+                                    screenW - 330 + i * 80,
+                                    15,
+                                    74,
+                                    60
+                            )
+                    ) {
+
+                        switchWeapon(i);
+
+                        return true;
+                    }
+                }
+
+                // 左侧摇杆
+
                 if (
                         x < screenW * 0.30f &&
-                        y > screenH * 0.55f
+                        y > screenH * 0.55f &&
+                        joyPointer == -1
                 ) {
 
                     joyPointer = id;
@@ -1864,31 +2470,56 @@ public class GameView extends View {
                     updateJoystick(x, y);
                 }
 
+                // 射击
+
                 else if (
-                        x > screenW - 130 &&
-                        y > screenH - 120
+                        inside(
+                                x,
+                                y,
+                                screenW - 120,
+                                screenH - 110,
+                                105,
+                                85
+                        )
                 ) {
 
-                    firePointer = id;
+                    if (firePointer == -1) {
 
-                    firing = true;
+                        firePointer = id;
 
-                    shoot();
+                        firing = true;
+
+                        shoot();
+                    }
                 }
 
+                // 换弹
+
                 else if (
-                        x > screenW - 130 &&
-                        y > screenH - 225 &&
-                        y < screenH - 125
+                        inside(
+                                x,
+                                y,
+                                screenW - 120,
+                                screenH - 215,
+                                105,
+                                65
+                        )
                 ) {
 
                     reloadWeapon();
                 }
 
+                // 换枪
+
                 else if (
-                        x > screenW - 130 &&
-                        y > screenH - 305 &&
-                        y < screenH - 230
+                        inside(
+                                x,
+                                y,
+                                screenW - 120,
+                                screenH - 295,
+                                105,
+                                65
+                        )
                 ) {
 
                     switchWeapon(
@@ -1896,20 +2527,33 @@ public class GameView extends View {
                     );
                 }
 
+                // 冲刺
+
                 else if (
-                        x > screenW - 130 &&
-                        y > screenH - 385 &&
-                        y < screenH - 310
+                        inside(
+                                x,
+                                y,
+                                screenW - 120,
+                                screenH - 375,
+                                105,
+                                65
+                        )
                 ) {
 
                     sprinting = !sprinting;
                 }
 
-                else if (x > screenW * 0.30f) {
+                // 瞄准
+
+                else if (aimPointer == -1) {
 
                     aimPointer = id;
 
                     lastAimX = x;
+
+                    lastAimY = y;
+
+                    updateAim(x, y);
                 }
 
                 invalidate();
@@ -1928,6 +2572,7 @@ public class GameView extends View {
                             e.getPointerId(i);
 
                     float px = e.getX(i);
+
                     float py = e.getY(i);
 
                     if (pointerId == joyPointer) {
@@ -1937,24 +2582,11 @@ public class GameView extends View {
 
                     if (pointerId == aimPointer) {
 
-                        float delta =
-                                px - lastAimX;
-
                         lastAimX = px;
 
-                        float angle =
-                                delta * 0.006f;
+                        lastAimY = py;
 
-                        float oldX = aimX;
-                        float oldY = aimY;
-
-                        aimX =
-                                oldX * (float) Math.cos(angle)
-                                        - oldY * (float) Math.sin(angle);
-
-                        aimY =
-                                oldX * (float) Math.sin(angle)
-                                        + oldY * (float) Math.cos(angle);
+                        updateAim(px, py);
                     }
                 }
 
@@ -1971,6 +2603,7 @@ public class GameView extends View {
                     joyPointer = -1;
 
                     moveX = 0;
+
                     moveY = 0;
                 }
 
@@ -1995,7 +2628,34 @@ public class GameView extends View {
     }
 
     // =====================================
-    // 摇杆
+    // 瞄准更新
+    // =====================================
+
+    void updateAim(float x, float y) {
+
+        float playerScreenX =
+                playerX - cameraX;
+
+        float playerScreenY =
+                playerY - cameraY;
+
+        float dx = x - playerScreenX;
+
+        float dy = y - playerScreenY;
+
+        float d =
+                (float) Math.hypot(dx, dy);
+
+        if (d > 10) {
+
+            aimX = dx / d;
+
+            aimY = dy / d;
+        }
+    }
+
+    // =====================================
+    // 摇杆更新
     // =====================================
 
     void updateJoystick(
@@ -2004,9 +2664,11 @@ public class GameView extends View {
     ) {
 
         float cx = 90;
+
         float cy = screenH - 95;
 
         float dx = x - cx;
+
         float dy = y - cy;
 
         float d =
@@ -2015,15 +2677,26 @@ public class GameView extends View {
         if (d > 50) {
 
             dx = dx / d * 50;
+
             dy = dy / d * 50;
         }
 
+        if (d < 5) {
+
+            moveX = 0;
+
+            moveY = 0;
+
+            return;
+        }
+
         moveX = dx / 50;
-        moveY = -dy / 50;
+
+        moveY = dy / 50;
     }
 
     // =====================================
-    // 销毁
+    // 窗口销毁
     // =====================================
 
     @Override
@@ -2034,10 +2707,13 @@ public class GameView extends View {
         firing = false;
 
         moveX = 0;
+
         moveY = 0;
 
         joyPointer = -1;
+
         aimPointer = -1;
+
         firePointer = -1;
 
         super.onDetachedFromWindow();

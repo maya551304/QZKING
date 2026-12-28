@@ -26,7 +26,7 @@ import javax.microedition.khronos.opengles.GL10;
  */
 public class GameView extends FrameLayout {
 
-    static final String VERSION = "V5.2";
+    static final String VERSION = "V5.3";
 
     final MainActivity host;
     final int mode;
@@ -933,13 +933,16 @@ public class GameView extends FrameLayout {
 
         int width = 1, height = 1;
         int program, aPosition, aNormal, uMvp, uModel, uColor, uCamera, uEmissive;
-        FloatBuffer cubeBuffer, cylinderBuffer, coneBuffer, lineBuffer;
+        FloatBuffer cubeBuffer, cylinderBuffer, coneBuffer, lineBuffer, knifeBladeBuffer;
         int cubeVertexCount = 36;
         int cylinderVertexCount = 0;
         int coneVertexCount = 0;
+        int knifeBladeVertexCount = 0;
 
-        // V5.1：真实 OBJ 手枪模型；GL 上下文重建时重新从 assets 加载。
+        // V5.1：真实 OBJ 手枪模型；V5.3：高细节 M4A1 OBJ 步枪模型。
+        // GL 上下文重建时从 assets 重新加载，避免持有失效的 GPU 状态。
         WeaponObjModel.Model p01Model;
+        WeaponObjModel.Model m4a1Model;
         final float[] assetParent = new float[16];
 
         final float[] projection = new float[16];
@@ -994,6 +997,8 @@ public class GameView extends FrameLayout {
             cylinderVertexCount = 32 * 12;
             coneBuffer = createCone(24);
             coneVertexCount = 24 * 6;
+            knifeBladeBuffer = createKnifeBlade();
+            knifeBladeVertexCount = knifeBladeBuffer.capacity() / 6;
             lineBuffer = ByteBuffer.allocateDirect(12 * 4)
                     .order(ByteOrder.nativeOrder()).asFloatBuffer();
             Matrix.setIdentityM(identity, 0);
@@ -1017,11 +1022,20 @@ public class GameView extends FrameLayout {
 
             try {
                 p01Model = WeaponObjModel.load(host, "weapons/pistol/p01.obj");
-                android.util.Log.i("QZKING", "V5.2 P-01 OBJ loaded: "
+                android.util.Log.i("QZKING", "P-01 OBJ loaded: "
                         + p01Model.parts.size() + " material/object parts");
             } catch (Exception e) {
                 p01Model = null;
                 android.util.Log.e("QZKING", "P-01 OBJ load failed; using procedural fallback", e);
+            }
+
+            try {
+                m4a1Model = WeaponObjModel.load(host, "weapons/rifle/m4a1.obj");
+                android.util.Log.i("QZKING", "V5.3 M4A1 OBJ loaded: "
+                        + m4a1Model.parts.size() + " material/object parts");
+            } catch (Exception e) {
+                m4a1Model = null;
+                android.util.Log.e("QZKING", "M4A1 OBJ load failed; using procedural fallback", e);
             }
         }
 
@@ -1332,14 +1346,17 @@ public class GameView extends FrameLayout {
         }
 
         void drawStreetLights() {
+            // 适当降低灯杆高度并改用灰蓝金属色，避免近距离视角下形成
+            // 从屏幕上沿垂下的粗黑竖条；灯具仍保留作场景识别元素。
             float[][] points = {{6, 22}, {74, 22}, {6, 57}, {74, 57}};
             for (float[] point : points) {
                 Matrix.setIdentityM(parent, 0);
                 Matrix.translateM(parent, 0, point[0], 0f, point[1]);
-                boxLocal(parent, 0, 2.6f, 0, 0.16f, 5.2f, 0.16f, 0xFF343D43);
-                boxLocal(parent, 0.55f, 5.05f, 0, 1.25f, 0.12f, 0.16f, 0xFF343D43);
-                boxLocalGlow(parent, 1.12f, 4.98f, 0,
-                        0.42f, 0.16f, 0.34f, 0xFFFFE5A0, 0.24f);
+                int pole = 0xFF59666F;
+                boxLocal(parent, 0, 1.95f, 0, 0.105f, 3.9f, 0.105f, pole);
+                boxLocal(parent, 0.42f, 3.78f, 0, 0.92f, 0.085f, 0.105f, pole);
+                boxLocalGlow(parent, 0.86f, 3.72f, 0,
+                        0.34f, 0.12f, 0.25f, 0xFFFFE5A0, 0.20f);
             }
         }
 
@@ -1424,7 +1441,8 @@ public class GameView extends FrameLayout {
             if (n.contains("G36")) return 2;
             if (n.contains("QBZ") || n.contains("95")) return 3;
             if (n.contains("RPK")) return 4;
-            return Math.floorMod(w.style, 5);
+            // V5.3：AR-01 从 M4A1 开始，后续依次为 AK、G36、QBZ、RPK。
+            return Math.floorMod(Math.floorMod(w.style, 5) - 1, 5);
         }
 
         void drawHeldWeapon() {
@@ -1471,16 +1489,22 @@ public class GameView extends FrameLayout {
             int accent = weaponAccentColor(w);
             String n = w.name == null ? "" : w.name.toUpperCase(Locale.ROOT);
 
-            // 前臂：深橄榄色战术袖口与手套，降低原版方块感。
-            boxLocal(parent, 0.20f, -0.18f, 0.18f,
-                    0.22f, 0.22f, 0.48f, 0xFF505B4D);
-            boxLocal(parent, -0.20f, -0.16f, -0.31f,
-                    0.18f, 0.19f, 0.44f, 0xFF505B4D);
+            // 枪械使用双前臂支撑；刀具改为单手反握/正握式持刀姿势，
+            // 避免左手托枪的轮廓让刀具看起来像一支长枪。
+            if (w.type == MainActivity.KNIFE) {
+                drawKnifeForearm(parent);
+                Matrix.rotateM(parent, 0, -knifeSwing * 48f, 0f, 1f, 0f);
+                Matrix.rotateM(parent, 0, knifeSwing * 14f, 1f, 0f, 0f);
+                drawKnifeModel(parent, base, accent);
+            } else {
+                boxLocal(parent, 0.20f, -0.18f, 0.18f,
+                        0.22f, 0.22f, 0.48f, 0xFF505B4D);
+                boxLocal(parent, -0.20f, -0.16f, -0.31f,
+                        0.18f, 0.19f, 0.44f, 0xFF505B4D);
+            }
 
             if (w.type == MainActivity.KNIFE) {
-                Matrix.rotateM(parent, 0, -knifeSwing * 62f, 0f, 1f, 0f);
-                Matrix.rotateM(parent, 0, knifeSwing * 18f, 1f, 0f, 0f);
-                drawKnifeModel(parent, base, accent);
+                // 刀具在上方已经绘制；手掌最后绘制，形成握住刀柄的层次。
             } else if (w.type == MainActivity.PISTOL) {
                 if (p01Model != null) {
                     drawObjWeapon(p01Model, parent, reloadProgress);
@@ -1495,7 +1519,11 @@ public class GameView extends FrameLayout {
                 drawRifleModel(parent, w, base, dark, accent, reloadProgress);
             }
 
-            drawWeaponHands(parent, w, reloadProgress, reloadSwing);
+            if (w.type == MainActivity.KNIFE) {
+                drawKnifeHand(parent);
+            } else {
+                drawWeaponHands(parent, w, reloadProgress, reloadSwing);
+            }
             if (muzzleFlash > 0f && w.type != MainActivity.KNIFE) {
                 drawMuzzleFlash(parent, muzzleFlash, w);
             }
@@ -1526,6 +1554,34 @@ public class GameView extends FrameLayout {
                 drawMesh(part.vertices, part.vertexCount, assetParent,
                         x, y, z, 1f, 1f, 1f, part.color);
             }
+        }
+
+        /** 刀具专用右前臂：不绘制枪械式左手托护木。 */
+        void drawKnifeForearm(float[] p) {
+            int sleeve = 0xFF4B5948;
+            int cuff = 0xFF303A35;
+            boxLocalRot(p, 0.24f, -0.36f, 0.48f,
+                    0.22f, 0.19f, 0.54f, sleeve, -5f, -5f, -10f);
+            boxLocalRot(p, 0.13f, -0.22f, 0.25f,
+                    0.21f, 0.17f, 0.20f, cuff, -4f, -4f, -8f);
+        }
+
+        /** 刀具专用握持手：掌心包住刀柄，三指与拇指形成握持轮廓。 */
+        void drawKnifeHand(float[] p) {
+            int glove = 0xFF303A35;
+            int seam = 0xFF59645A;
+            boxLocalRot(p, 0.025f, -0.085f, 0.145f,
+                    0.205f, 0.17f, 0.235f, glove, 0f, 0f, -8f);
+            boxLocalRot(p, 0.125f, -0.025f, 0.115f,
+                    0.075f, 0.075f, 0.16f, seam, 0f, 0f, -18f);
+            for (int i = 0; i < 3; i++) {
+                boxLocalRot(p, -0.035f + i * 0.052f, -0.16f, 0.12f,
+                        0.045f, 0.055f, 0.17f, glove, 0f, 0f, -5f);
+            }
+            boxLocalRot(p, -0.075f, -0.045f, 0.20f,
+                    0.07f, 0.065f, 0.16f, seam, 0f, 0f, 24f);
+            boxLocal(p, 0.02f, -0.19f, 0.22f,
+                    0.14f, 0.025f, 0.035f, 0xFF222A27);
         }
 
         void drawWeaponHands(float[] p, MainActivity.Weapon w,
@@ -1568,6 +1624,7 @@ public class GameView extends FrameLayout {
             if (w.type == MainActivity.SNIPER) muzzleZ = -2.08f;
             else if (w.type == MainActivity.PISTOL) muzzleZ = -1.02f;
             else if (n.contains("气锤") || n.contains("SHOTGUN")) muzzleZ = -1.47f;
+            else if (w.type == MainActivity.RIFLE && weaponFamily(w) == 0) muzzleZ = -1.82f;
             else if (w.type == MainActivity.RIFLE && weaponFamily(w) == 4) muzzleZ = -2.02f;
             GLES20.glEnable(GLES20.GL_BLEND);
             GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE);
@@ -1601,7 +1658,50 @@ public class GameView extends FrameLayout {
             else if (family == 2) drawG36Model(p, base, dark, accent, reloadProgress);
             else if (family == 3) drawBullpupModel(p, base, dark, accent, reloadProgress);
             else if (family == 4) drawRPKModel(p, base, dark, accent, reloadProgress);
+            else if (m4a1Model != null) drawM4A1ObjModel(p, w, m4a1Model, base, accent, reloadProgress);
             else drawM4Model(p, base, dark, accent, reloadProgress);
+        }
+
+        /** V5.3：真实多部件 M4A1 OBJ。模型本体沿 X 轴，旋转后枪口朝屏幕深处 -Z。 */
+        void drawM4A1ObjModel(float[] p, MainActivity.Weapon w,
+                              WeaponObjModel.Model weaponModel,
+                              int base, int accent, float reloadProgress) {
+            if (weaponModel == null) return;
+            float magDrop = smooth(0.12f, 0.34f, reloadProgress)
+                    * (1f - smooth(0.48f, 0.68f, reloadProgress));
+            float boltBack = weaponKick * 0.045f
+                    + smooth(0.72f, 0.90f, reloadProgress) * 0.075f;
+
+            System.arraycopy(p, 0, assetParent, 0, 16);
+            Matrix.translateM(assetParent, 0, 0f, 0f, -0.42f);
+            Matrix.rotateM(assetParent, 0, -90f, 0f, 1f, 0f);
+            Matrix.scaleM(assetParent, 0, 0.65f, 0.65f, 0.65f);
+
+            for (WeaponObjModel.Part part : weaponModel.parts) {
+                String object = part.objectName == null ? "" : part.objectName;
+                float x = 0f, y = 0f, z = 0f;
+                if ("Magazine".equalsIgnoreCase(object)
+                        || "MagazineRibs".equalsIgnoreCase(object)
+                        || "MagBasePlate".equalsIgnoreCase(object)
+                        || "MagFollower".equalsIgnoreCase(object)) {
+                    y = -magDrop * 0.30f;
+                }
+                if ("BoltCarrier".equalsIgnoreCase(object)
+                        || "BoltCarrierDetail".equalsIgnoreCase(object)
+                        || "ChargingHandle".equalsIgnoreCase(object)) x = boltBack;
+
+                int color = part.color;
+                String material = part.materialName == null ? "" : part.materialName.toLowerCase(Locale.ROOT);
+                if (material.contains("polymer") || material.contains("rubber")) {
+                    float tint = (w.name != null && (w.name.contains("黄金")
+                            || w.name.contains("烈焰") || w.name.contains("冰"))) ? 0.34f : 0.12f;
+                    color = blendColor(color, base, tint);
+                } else if (material.contains("accent")) {
+                    color = accent;
+                }
+                drawMesh(part.vertices, part.vertexCount, assetParent,
+                        x, y, z, 1f, 1f, 1f, color);
+            }
         }
 
         void drawM4Model(float[] p, int base, int dark, int accent, float reloadProgress) {
@@ -1879,17 +1979,37 @@ public class GameView extends FrameLayout {
         }
 
         void drawKnifeModel(float[] p, int base, int accent) {
-            boxLocal(p, 0f, 0f, 0.18f, 0.16f, 0.15f, 0.40f, 0xFF242A31);
-            for (int i = 0; i < 5; i++) {
-                boxLocal(p, 0.085f, 0f, 0.03f + i * 0.065f,
-                        0.018f, 0.17f, 0.018f, accent);
+            int grip = blendColor(base, 0xFF20262D, 0.58f);
+            int blade = blendColor(0xFFB9C5CE, base, 0.12f);
+
+            // 圆柱形防滑刀柄与尾帽，避免旧版长方体刀身的枪管观感。
+            cylinderZ(p, 0f, 0f, 0.285f, 0.064f, 0.34f, grip);
+            cylinderZ(p, 0f, 0f, 0.345f, 0.073f, 0.065f, 0xFF7C8790);
+            for (int i = 0; i < 4; i++) {
+                cylinderZ(p, 0f, 0f, 0.235f - i * 0.067f,
+                        0.068f, 0.018f, (i % 2 == 0) ? accent : 0xFF414A52);
             }
-            boxLocal(p, 0f, 0f, -0.06f, 0.26f, 0.065f, 0.075f, accent);
-            boxLocal(p, 0f, 0f, -0.42f, 0.14f, 0.055f, 0.70f, base);
-            boxLocal(p, 0f, -0.035f, -0.42f, 0.13f, 0.018f, 0.68f, 0xFFE4EDF5);
-            boxLocal(p, 0f, 0.035f, -0.42f, 0.035f, 0.018f, 0.60f,
-                    blendColor(base, 0xFFFFFFFF, 0.42f));
-            boxLocal(p, 0f, 0f, -0.79f, 0.035f, 0.045f, 0.10f, 0xFFDDE6EE);
+
+            // 横向护手：将刀柄和刀身清楚分开。
+            boxLocalRot(p, 0f, 0f, -0.055f,
+                    0.31f, 0.055f, 0.085f, 0xFF252D35, 0f, 0f, -3f);
+            boxLocal(p, -0.145f, 0f, -0.055f,
+                    0.035f, 0.075f, 0.09f, accent);
+            boxLocal(p, 0.145f, 0f, -0.055f,
+                    0.035f, 0.075f, 0.09f, accent);
+
+            // 多边形刀刃：宽根部、收窄刀尖、双面金属面和封闭侧边。
+            drawMesh(knifeBladeBuffer, knifeBladeVertexCount, p,
+                    0f, 0.018f, -0.425f,
+                    0.18f, 0.055f, 0.72f, blade);
+            // 刀刃高光与中脊，强调锋线，不再使用整条银色方块模拟刀刃。
+            boxLocal(p, -0.066f, 0.047f, -0.405f,
+                    0.008f, 0.004f, 0.47f, 0xFFE8EEF2);
+            boxLocal(p, 0.012f, 0.048f, -0.385f,
+                    0.006f, 0.003f, 0.39f,
+                    blendColor(blade, 0xFF6F7D87, 0.34f));
+            boxLocal(p, 0f, -0.049f, -0.40f,
+                    0.11f, 0.004f, 0.42f, 0xFF7F8D98);
         }
 
         void drawShotgunModel(float[] p, int base, int dark, int accent, float reloadProgress) {
@@ -1914,6 +2034,49 @@ public class GameView extends FrameLayout {
             int g = (int) (Color.green(a) + (Color.green(b) - Color.green(a)) * t);
             int bl = (int) (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t);
             return Color.rgb(r, g, bl);
+        }
+
+        /** Closed, tapered five-sided knife blade mesh. Local long axis is Z. */
+        FloatBuffer createKnifeBlade() {
+            ArrayList<Float> data = new ArrayList<>();
+            float[][] top = {
+                    {-0.50f,  0.50f,  0.48f},
+                    { 0.50f,  0.50f,  0.48f},
+                    { 0.43f,  0.50f, -0.16f},
+                    { 0.00f,  0.50f, -0.50f},
+                    {-0.43f,  0.50f, -0.16f}
+            };
+            float[][] bottom = {
+                    {-0.50f, -0.50f,  0.48f},
+                    { 0.50f, -0.50f,  0.48f},
+                    { 0.43f, -0.50f, -0.16f},
+                    { 0.00f, -0.50f, -0.50f},
+                    {-0.43f, -0.50f, -0.16f}
+            };
+
+            // Upper and lower flat faces.
+            addTriangle(data, top[0], top[1], top[2], 0f, 1f, 0f);
+            addTriangle(data, top[0], top[2], top[3], 0f, 1f, 0f);
+            addTriangle(data, top[0], top[3], top[4], 0f, 1f, 0f);
+            addTriangle(data, bottom[2], bottom[1], bottom[0], 0f, -1f, 0f);
+            addTriangle(data, bottom[3], bottom[2], bottom[0], 0f, -1f, 0f);
+            addTriangle(data, bottom[4], bottom[3], bottom[0], 0f, -1f, 0f);
+
+            // Five closed side faces.
+            addFace(data, top[0], bottom[0], bottom[1], top[1], 0f, 0f, 1f);
+            addFace(data, top[1], bottom[1], bottom[2], top[2], 1f, 0f, 0f);
+            addFace(data, top[2], bottom[2], bottom[3], top[3], 0.7f, 0f, -0.7f);
+            addFace(data, top[3], bottom[3], bottom[4], top[4], -0.7f, 0f, -0.7f);
+            addFace(data, top[4], bottom[4], bottom[0], top[0], -1f, 0f, 0f);
+            return toBuffer(data);
+        }
+
+        void addTriangle(ArrayList<Float> data, float[] a, float[] b,
+                         float[] c, float nx, float ny, float nz) {
+            float[] normal = {nx, ny, nz};
+            addVertex(data, a, normal);
+            addVertex(data, b, normal);
+            addVertex(data, c, normal);
         }
 
         FloatBuffer createCube() {

@@ -26,6 +26,7 @@ public class Weapon3DView extends GLSurfaceView implements GLSurfaceView.Rendere
             vp = new float[16], rot = new float[16], local = new float[16],
             model = new float[16], mvp = new float[16];
     private Mesh cube, cylinder;
+    private WeaponObjModel.Model m4a1Model;
 
     public Weapon3DView(Context c, String n, int t, int g, int s) {
         super(c);
@@ -161,6 +162,16 @@ public class Weapon3DView extends GLSurfaceView implements GLSurfaceView.Rendere
         umvp = GLES20.glGetUniformLocation(program, "uMvp");
         umodel = GLES20.glGetUniformLocation(program, "uModel");
         ucolor = GLES20.glGetUniformLocation(program, "uColor");
+        try {
+            if (type == 1 && rifleFamily() == 0) {
+                m4a1Model = WeaponObjModel.load(getContext(), "weapons/rifle/m4a1.obj");
+                android.util.Log.i("QZKING", "Weapon preview M4A1 OBJ loaded: "
+                        + m4a1Model.parts.size() + " parts");
+            }
+        } catch (Exception e) {
+            m4a1Model = null;
+            android.util.Log.e("QZKING", "Weapon preview M4A1 OBJ load failed", e);
+        }
         Matrix.setLookAtM(view, 0, 0f, 1.15f, 5.2f, 0f, 0f, 0f, 0f, 1f, 0f);
     }
 
@@ -185,7 +196,7 @@ public class Weapon3DView extends GLSurfaceView implements GLSurfaceView.Rendere
         else if (type == 0) modelWidth = 4.3f;
         else if (type == 2) modelWidth = 1.7f;
         else if (type == 3) modelWidth = 2.5f;
-        else modelWidth = 3.9f;
+        else modelWidth = rifleFamily() == 0 ? 4.1f : 3.9f;
         return Math.max(0.22f, Math.min(1f, visibleWidth / modelWidth));
     }
 
@@ -242,6 +253,10 @@ public class Weapon3DView extends GLSurfaceView implements GLSurfaceView.Rendere
             shotgun();
             return;
         }
+        if (type == 1 && rifleFamily() == 0 && m4a1Model != null) {
+            drawM4A1ObjPreview();
+            return;
+        }
         if (type == 0) sniper();
         else if (type == 2) pistol();
         else if (type == 3) knife();
@@ -251,6 +266,49 @@ public class Weapon3DView extends GLSurfaceView implements GLSurfaceView.Rendere
     private boolean isShotgunName(String n) {
         return n.contains("气锤") || n.contains("SHOTGUN")
                 || n.contains("霰弹") || n.contains("散弹");
+    }
+
+    /** 与 GameView 使用相同的 AR 家族映射：AR-01 为 M4A1。 */
+    private int rifleFamily() {
+        return Math.floorMod(Math.floorMod(style, 5) - 1, 5);
+    }
+
+    /** 在仓库详情页绘制真实 M4A1 OBJ 多部件模型。 */
+    private void drawM4A1ObjPreview() {
+        if (m4a1Model == null) return;
+        Matrix.setIdentityM(local, 0);
+        Matrix.translateM(local, 0, 0.14f, 0.18f, 0f);
+        Matrix.scaleM(local, 0, 0.94f, 0.94f, 0.94f);
+        Matrix.multiplyMM(model, 0, rot, 0, local, 0);
+
+        for (WeaponObjModel.Part part : m4a1Model.parts) {
+            int color = part.color;
+            String material = part.materialName == null ? "" : part.materialName.toLowerCase(Locale.ROOT);
+            if (material.contains("polymer") || material.contains("rubber")) {
+                color = blend(color, base(), 0.12f);
+            } else if (material.contains("accent")) {
+                color = accent();
+            }
+            drawObjBuffer(part.vertices, part.vertexCount, color);
+        }
+    }
+
+    private void drawObjBuffer(FloatBuffer data, int count, int color) {
+        Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
+        GLES20.glUniformMatrix4fv(umvp, 1, false, mvp, 0);
+        GLES20.glUniformMatrix4fv(umodel, 1, false, model, 0);
+        GLES20.glUniform4f(ucolor, red(color), green(color), blue(color), 1f);
+        FloatBuffer positions = data.duplicate();
+        positions.position(0);
+        FloatBuffer normals = data.duplicate();
+        normals.position(3);
+        GLES20.glEnableVertexAttribArray(ap);
+        GLES20.glEnableVertexAttribArray(an);
+        GLES20.glVertexAttribPointer(ap, 3, GLES20.GL_FLOAT, false, 24, positions);
+        GLES20.glVertexAttribPointer(an, 3, GLES20.GL_FLOAT, false, 24, normals);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, count);
+        GLES20.glDisableVertexAttribArray(ap);
+        GLES20.glDisableVertexAttribArray(an);
     }
 
     private void rifle() {

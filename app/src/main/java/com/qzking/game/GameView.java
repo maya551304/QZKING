@@ -20,13 +20,13 @@ import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
 /**
- * QZKING V5.0 Tactical Weapon System
+ * QZKING V5.1 Tactical Weapon System
  * 保留现有玩法、AI、HUD、触控与 MainActivity 接口；
  * 强化第一人称程序化枪械模型、材质高光、持枪/开镜/冲刺/换弹/后坐力动画。
  */
 public class GameView extends FrameLayout {
 
-    static final String VERSION = "V5.0";
+    static final String VERSION = "V5.1";
 
     final MainActivity host;
     final int mode;
@@ -727,6 +727,10 @@ public class GameView extends FrameLayout {
         int cylinderVertexCount = 0;
         int coneVertexCount = 0;
 
+        // V5.1：真实 OBJ 手枪模型；GL 上下文重建时重新从 assets 加载。
+        WeaponObjModel.Model p01Model;
+        final float[] assetParent = new float[16];
+
         final float[] projection = new float[16];
         final float[] view = new float[16];
         final float[] vp = new float[16];
@@ -797,6 +801,15 @@ public class GameView extends FrameLayout {
             uColor = GLES20.glGetUniformLocation(program, "uColor");
             uCamera = GLES20.glGetUniformLocation(program, "uCamera");
             uEmissive = GLES20.glGetUniformLocation(program, "uEmissive");
+
+            try {
+                p01Model = WeaponObjModel.load(host, "weapons/pistol/p01.obj");
+                android.util.Log.i("QZKING", "V5.1 P-01 OBJ loaded: "
+                        + p01Model.parts.size() + " material/object parts");
+            } catch (Exception e) {
+                p01Model = null;
+                android.util.Log.e("QZKING", "P-01 OBJ load failed; using V5.0 fallback", e);
+            }
         }
 
         @Override
@@ -1143,7 +1156,11 @@ public class GameView extends FrameLayout {
                 Matrix.rotateM(parent, 0, knifeSwing * 18f, 1f, 0f, 0f);
                 drawKnifeModel(parent, base, accent);
             } else if (w.type == MainActivity.PISTOL) {
-                drawPistolModel(parent, base, dark, accent, reloadProgress);
+                if (p01Model != null) {
+                    drawObjWeapon(p01Model, parent, reloadProgress);
+                } else {
+                    drawPistolModel(parent, base, dark, accent, reloadProgress);
+                }
             } else if (w.type == MainActivity.SNIPER) {
                 drawSniperModel(parent, base, dark, accent, reloadProgress);
             } else if (n.contains("气锤") || n.contains("SHOTGUN")) {
@@ -1155,6 +1172,33 @@ public class GameView extends FrameLayout {
             drawWeaponHands(parent, w, reloadProgress, reloadSwing);
             if (muzzleFlash > 0f && w.type != MainActivity.KNIFE) {
                 drawMuzzleFlash(parent, muzzleFlash, w);
+            }
+        }
+
+
+        /** Draws the OBJ mesh in the same local coordinate system as the V5.0 viewmodel. */
+        void drawObjWeapon(WeaponObjModel.Model weaponModel, float[] p,
+                           float reloadProgress) {
+            if (weaponModel == null) return;
+            float reloadMag = smooth(0.12f, 0.34f, reloadProgress)
+                    * (1f - smooth(0.48f, 0.68f, reloadProgress));
+            float slideBack = weaponKick * 0.055f
+                    + smooth(0.70f, 0.90f, reloadProgress) * 0.045f;
+
+            // Copy the parent transform so the animated mesh never changes the hand transform.
+            System.arraycopy(p, 0, assetParent, 0, 16);
+            for (WeaponObjModel.Part part : weaponModel.parts) {
+                float x = 0f, y = 0f, z = 0f;
+                String object = part.objectName == null ? "" : part.objectName;
+                if ("Slide".equalsIgnoreCase(object)
+                        || "SlideDetails".equalsIgnoreCase(object)
+                        || "Sights".equalsIgnoreCase(object)) {
+                    z = slideBack;
+                } else if ("Magazine".equalsIgnoreCase(object)) {
+                    y = -reloadMag * 0.24f;
+                }
+                drawMesh(part.vertices, part.vertexCount, assetParent,
+                        x, y, z, 1f, 1f, 1f, part.color);
             }
         }
 
@@ -1196,7 +1240,7 @@ public class GameView extends FrameLayout {
             String n = w.name == null ? "" : w.name.toUpperCase(Locale.ROOT);
             float muzzleZ = -1.72f;
             if (w.type == MainActivity.SNIPER) muzzleZ = -2.08f;
-            else if (w.type == MainActivity.PISTOL) muzzleZ = -0.79f;
+            else if (w.type == MainActivity.PISTOL) muzzleZ = -1.02f;
             else if (n.contains("气锤") || n.contains("SHOTGUN")) muzzleZ = -1.47f;
             else if (w.type == MainActivity.RIFLE && weaponFamily(w) == 4) muzzleZ = -2.02f;
             GLES20.glEnable(GLES20.GL_BLEND);

@@ -1,0 +1,51 @@
+newmtl frame
+Kd 0.105 0.125 0.145
+Ns 70
+
+newmtl frame_edge
+Kd 0.19 0.22 0.25
+Ns 90
+
+newmtl polymer
+Kd 0.075 0.095 0.105
+Ns 38
+
+newmtl rubber
+Kd 0.045 0.055 0.060
+Ns 22
+
+newmtl rubber_edge
+Kd 0.11 0.13 0.14
+Ns 35
+
+newmtl slide
+Kd 0.19 0.22 0.25
+Ns 110
+
+newmtl slide_edge
+Kd 0.34 0.38 0.42
+Ns 130
+
+newmtl steel
+Kd 0.43 0.48 0.52
+Ns 150
+
+newmtl steel_edge
+Kd 0.60 0.66 0.70
+Ns 180
+
+newmtl steel_dark
+Kd 0.09 0.11 0.13
+Ns 95
+
+newmtl black
+Kd 0.018 0.025 0.032
+Ns 50
+
+newmtl rail
+Kd 0.13 0.16 0.18
+Ns 80
+
+newmtl sight_lens
+Kd 0.07 0.29 0.38
+Ns 200

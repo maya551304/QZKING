@@ -20,13 +20,13 @@ import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
 /**
- * QZKING V4.1
- * 完整战斗视图：保留原有玩法、AI、HUD 和触控逻辑，
- * 实战场景统一使用 OpenGL ES 2.0 渲染。
+ * QZKING V5.0 Tactical Weapon System
+ * 保留现有玩法、AI、HUD、触控与 MainActivity 接口；
+ * 强化第一人称程序化枪械模型、材质高光、持枪/开镜/冲刺/换弹/后坐力动画。
  */
 public class GameView extends FrameLayout {
 
-    static final String VERSION = "V4.1";
+    static final String VERSION = "V5.0";
 
     final MainActivity host;
     final int mode;
@@ -41,6 +41,7 @@ public class GameView extends FrameLayout {
     final ArrayList<Bot> bots = new ArrayList<>();
     final ArrayList<Wall> walls = new ArrayList<>();
     final ArrayList<Effect> effects = new ArrayList<>();
+    final ArrayList<Shell> shells = new ArrayList<>();
 
     static final float MAP_SIZE = 80f;
 
@@ -73,6 +74,14 @@ public class GameView extends FrameLayout {
     float muzzleFlash = 0f;
     float damageFlash = 0f;
     float walkTime = 0f;
+
+    // V5.0 第一人称武器动画状态（0..1）
+    float aimBlend = 0f;
+    float sprintBlend = 0f;
+    float weaponKick = 0f;
+    float switchAnim = 0f;
+    float knifeSwing = 0f;
+    float idleTime = 0f;
 
     final MainActivity.Weapon[] weapons = new MainActivity.Weapon[4];
     final int[] ammo = new int[4];
@@ -120,6 +129,20 @@ public class GameView extends FrameLayout {
             this.x = x; this.y = y; this.z = z;
             this.tx = tx; this.ty = ty; this.tz = tz;
             this.enemy = enemy;
+        }
+    }
+
+    // 第一人称弹壳：仅作视觉反馈，不参与命中判定。
+    class Shell {
+        float x, y, z;
+        float vx, vy, vz;
+        float spin;
+        float life = 0.72f;
+
+        Shell(float x, float y, float z,
+              float vx, float vy, float vz) {
+            this.x = x; this.y = y; this.z = z;
+            this.vx = vx; this.vy = vy; this.vz = vz;
         }
     }
 
@@ -216,6 +239,8 @@ public class GameView extends FrameLayout {
         playerDead = false;
         firing = sprinting = aiming = false;
         moveX = moveY = 0f;
+        aimBlend = sprintBlend = weaponKick = switchAnim = knifeSwing = idleTime = 0f;
+        shells.clear();
 
         for (int i = 0; i < 4; i++) {
             weapons[i] = host.getSlotWeapon(i);
@@ -331,9 +356,12 @@ public class GameView extends FrameLayout {
     void switchWeapon(int slot) {
         if (slot < 0 || slot > 3) return;
         if (forcedSlot() >= 0 && forcedSlot() != slot) return;
+        if (slot == currentSlot) return;
         currentSlot = slot;
         aiming = false;
         recoil = 0f;
+        weaponKick = 0f;
+        switchAnim = 1f;
     }
 
     void reload() {
@@ -373,7 +401,17 @@ public class GameView extends FrameLayout {
         if (!knife) ammo[s]--;
 
         recoil = knife ? 0.1f : 0.15f;
-        muzzleFlash = knife ? 0f : 0.08f;
+        weaponKick = knife ? 0.38f : (w.type == MainActivity.SNIPER ? 1.0f : 0.78f);
+        muzzleFlash = knife ? 0f : (w.type == MainActivity.SNIPER ? 0.12f : 0.085f);
+        if (knife) {
+            knifeSwing = 1f;
+        } else {
+            if (shells.size() >= 12) shells.remove(0);
+            shells.add(new Shell(0.48f, -0.10f, -0.82f,
+                    1.15f + random.nextFloat() * 0.55f,
+                    1.15f + random.nextFloat() * 0.45f,
+                    0.20f + random.nextFloat() * 0.25f));
+        }
 
         float rad = (float) Math.toRadians(yaw);
         float dx = (float) Math.sin(rad);
@@ -644,6 +682,26 @@ public class GameView extends FrameLayout {
         updateBots(dt, now);
         if (firing) shoot(now);
 
+        float blendStep = clamp(dt * 10f, 0f, 1f);
+        aimBlend += ((aiming ? 1f : 0f) - aimBlend) * blendStep;
+        sprintBlend += ((sprinting ? 1f : 0f) - sprintBlend) * clamp(dt * 8f, 0f, 1f);
+        weaponKick = Math.max(0f, weaponKick - dt * 5.2f);
+        switchAnim = Math.max(0f, switchAnim - dt * 3.2f);
+        knifeSwing = Math.max(0f, knifeSwing - dt * 3.8f);
+        idleTime += dt;
+
+        for (int i = shells.size() - 1; i >= 0; i--) {
+            Shell sh = shells.get(i);
+            sh.life -= dt;
+            sh.x += sh.vx * dt;
+            sh.y += sh.vy * dt;
+            sh.z += sh.vz * dt;
+            sh.vy -= 4.8f * dt;
+            sh.vx *= Math.max(0f, 1f - dt * 0.45f);
+            sh.spin += dt * 980f;
+            if (sh.life <= 0f) shells.remove(i);
+        }
+
         recoil = Math.max(0f, recoil - dt * 1.6f);
         muzzleFlash = Math.max(0f, muzzleFlash - dt);
         damageFlash = Math.max(0f, damageFlash - dt);
@@ -663,10 +721,11 @@ public class GameView extends FrameLayout {
     class WorldRenderer implements GLSurfaceView.Renderer {
 
         int width = 1, height = 1;
-        int program, aPosition, aNormal, uMvp, uModel, uColor;
-        FloatBuffer cubeBuffer, cylinderBuffer, lineBuffer;
+        int program, aPosition, aNormal, uMvp, uModel, uColor, uCamera, uEmissive;
+        FloatBuffer cubeBuffer, cylinderBuffer, coneBuffer, lineBuffer;
         int cubeVertexCount = 36;
         int cylinderVertexCount = 0;
+        int coneVertexCount = 0;
 
         final float[] projection = new float[16];
         final float[] view = new float[16];
@@ -683,28 +742,41 @@ public class GameView extends FrameLayout {
                 "uniform mat4 uMvp;\n" +
                 "uniform mat4 uModel;\n" +
                 "varying vec3 vNormal;\n" +
+                "varying vec3 vWorldPos;\n" +
                 "void main(){\n" +
-                " gl_Position=uMvp*vec4(aPosition,1.0);\n" +
+                " vec4 world=uModel*vec4(aPosition,1.0);\n" +
+                " vWorldPos=world.xyz;\n" +
                 " vNormal=normalize((uModel*vec4(aNormal,0.0)).xyz);\n" +
+                " gl_Position=uMvp*vec4(aPosition,1.0);\n" +
                 "}\n";
 
+        // Blinn-Phong：柔和环境光 + 高光，令金属、枪管和瞄准镜更有体积感。
         final String fragmentShader =
                 "precision mediump float;\n" +
                 "uniform vec4 uColor;\n" +
+                "uniform vec3 uCamera;\n" +
+                "uniform float uEmissive;\n" +
                 "varying vec3 vNormal;\n" +
+                "varying vec3 vWorldPos;\n" +
                 "void main(){\n" +
                 " vec3 n=normalize(vNormal);\n" +
-                " vec3 lightDir=normalize(vec3(-0.45,0.85,0.55));\n" +
-                " float diffuse=max(dot(n,lightDir),0.0);\n" +
-                " float light=0.38+0.62*diffuse;\n" +
-                " gl_FragColor=vec4(uColor.rgb*light,uColor.a);\n" +
+                " vec3 l=normalize(vec3(-0.45,0.85,0.55));\n" +
+                " vec3 v=normalize(uCamera-vWorldPos);\n" +
+                " vec3 h=normalize(l+v);\n" +
+                " float diff=max(dot(n,l),0.0);\n" +
+                " float spec=pow(max(dot(n,h),0.0),36.0);\n" +
+                " float light=0.34+0.66*diff;\n" +
+                " vec3 rgb=uColor.rgb*light+vec3(spec*0.20)+uColor.rgb*uEmissive;\n" +
+                " gl_FragColor=vec4(rgb,uColor.a);\n" +
                 "}\n";
 
         WorldRenderer() {
             cubeBuffer = createCube();
             cubeVertexCount = 36;
-            cylinderBuffer = createCylinder(24);
-            cylinderVertexCount = 24 * 12;
+            cylinderBuffer = createCylinder(32);
+            cylinderVertexCount = 32 * 12;
+            coneBuffer = createCone(24);
+            coneVertexCount = 24 * 6;
             lineBuffer = ByteBuffer.allocateDirect(12 * 4)
                     .order(ByteOrder.nativeOrder()).asFloatBuffer();
             Matrix.setIdentityM(identity, 0);
@@ -723,6 +795,8 @@ public class GameView extends FrameLayout {
             uMvp = GLES20.glGetUniformLocation(program, "uMvp");
             uModel = GLES20.glGetUniformLocation(program, "uModel");
             uColor = GLES20.glGetUniformLocation(program, "uColor");
+            uCamera = GLES20.glGetUniformLocation(program, "uCamera");
+            uEmissive = GLES20.glGetUniformLocation(program, "uEmissive");
         }
 
         @Override
@@ -740,7 +814,8 @@ public class GameView extends FrameLayout {
                 if (program == 0) return;
                 GLES20.glUseProgram(program);
 
-                float fov = aiming ? (currentSlot == 1 ? 27f : 48f) : 70f;
+                float targetFov = currentSlot == 1 ? 27f : 47f;
+                float fov = 70f + (targetFov - 70f) * aimBlend;
                 setProjection(fov);
 
                 float rad = (float) Math.toRadians(yaw);
@@ -755,6 +830,7 @@ public class GameView extends FrameLayout {
                         0f, 1f, 0f);
 
                 Matrix.multiplyMM(vp, 0, projection, 0, view, 0);
+                GLES20.glUniform3f(uCamera, playerX, eyeY, playerZ);
                 drawWorld();
 
                 for (Bot b : bots) if (!b.dead) drawBot(b);
@@ -765,7 +841,9 @@ public class GameView extends FrameLayout {
                     setProjection(65f);
                     Matrix.setIdentityM(view, 0);
                     Matrix.multiplyMM(vp, 0, projection, 0, view, 0);
+                    GLES20.glUniform3f(uCamera, 0f, 0f, 3f);
                     drawHeldWeapon();
+                    drawShells();
                 }
             }
             hud.postInvalidateOnAnimation();
@@ -779,6 +857,12 @@ public class GameView extends FrameLayout {
         void drawMesh(FloatBuffer mesh, int count, float[] parentMatrix,
                       float x, float y, float z,
                       float sx, float sy, float sz, int color) {
+            drawMeshEx(mesh, count, parentMatrix, x, y, z, sx, sy, sz, color, 0f);
+        }
+
+        void drawMeshEx(FloatBuffer mesh, int count, float[] parentMatrix,
+                        float x, float y, float z,
+                        float sx, float sy, float sz, int color, float emissive) {
             Matrix.setIdentityM(local, 0);
             Matrix.translateM(local, 0, x, y, z);
             Matrix.scaleM(local, 0, sx, sy, sz);
@@ -792,6 +876,7 @@ public class GameView extends FrameLayout {
                     Color.green(color) / 255f,
                     Color.blue(color) / 255f,
                     Color.alpha(color) / 255f);
+            GLES20.glUniform1f(uEmissive, emissive);
 
             FloatBuffer positions = mesh.duplicate();
             positions.position(0);
@@ -826,6 +911,46 @@ public class GameView extends FrameLayout {
                     x, y, z, radius * 2f, radius * 2f, length, color);
         }
 
+        void boxLocalRot(float[] p, float x, float y, float z,
+                         float w, float h, float d, int color,
+                         float rx, float ry, float rz) {
+            Matrix.setIdentityM(local, 0);
+            Matrix.translateM(local, 0, x, y, z);
+            if (rx != 0f) Matrix.rotateM(local, 0, rx, 1f, 0f, 0f);
+            if (ry != 0f) Matrix.rotateM(local, 0, ry, 0f, 1f, 0f);
+            if (rz != 0f) Matrix.rotateM(local, 0, rz, 0f, 0f, 1f);
+            Matrix.scaleM(local, 0, w, h, d);
+            Matrix.multiplyMM(model, 0, p, 0, local, 0);
+            Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
+            GLES20.glUniformMatrix4fv(uMvp, 1, false, mvp, 0);
+            GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0);
+            GLES20.glUniform4f(uColor, Color.red(color) / 255f,
+                    Color.green(color) / 255f, Color.blue(color) / 255f,
+                    Color.alpha(color) / 255f);
+            GLES20.glUniform1f(uEmissive, 0f);
+            FloatBuffer positions = cubeBuffer.duplicate(); positions.position(0);
+            FloatBuffer normals = cubeBuffer.duplicate(); normals.position(3);
+            GLES20.glEnableVertexAttribArray(aPosition);
+            GLES20.glEnableVertexAttribArray(aNormal);
+            GLES20.glVertexAttribPointer(aPosition, 3, GLES20.GL_FLOAT, false, 24, positions);
+            GLES20.glVertexAttribPointer(aNormal, 3, GLES20.GL_FLOAT, false, 24, normals);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, cubeVertexCount);
+            GLES20.glDisableVertexAttribArray(aPosition);
+            GLES20.glDisableVertexAttribArray(aNormal);
+        }
+
+        void boxLocalGlow(float[] p, float x, float y, float z,
+                          float w, float h, float d, int color, float glow) {
+            drawMeshEx(cubeBuffer, cubeVertexCount, p,
+                    x, y, z, w, h, d, color, glow);
+        }
+
+        void coneZ(float[] p, float x, float y, float z,
+                   float radius, float length, int color, float glow) {
+            drawMeshEx(coneBuffer, coneVertexCount, p,
+                    x, y, z, radius * 2f, radius * 2f, length, color, glow);
+        }
+
         void drawLine(float x1, float y1, float z1,
                       float x2, float y2, float z2, int color) {
             lineBuffer.clear();
@@ -841,6 +966,7 @@ public class GameView extends FrameLayout {
                     Color.red(color) / 255f,
                     Color.green(color) / 255f,
                     Color.blue(color) / 255f, 1f);
+            GLES20.glUniform1f(uEmissive, 0f);
 
             FloatBuffer pos = lineBuffer.duplicate();
             pos.position(0);
@@ -944,134 +1070,472 @@ public class GameView extends FrameLayout {
             return MainActivity.COLORS[i];
         }
 
+        float smooth(float a, float b, float x) {
+            float t = clamp((x - a) / Math.max(0.0001f, b - a), 0f, 1f);
+            return t * t * (3f - 2f * t);
+        }
+
+        float mix(float a, float b, float t) {
+            return a + (b - a) * t;
+        }
+
+        int weaponFamily(MainActivity.Weapon w) {
+            String n = w.name == null ? "" : w.name.toUpperCase(Locale.ROOT);
+            if (n.contains("AK") || n.contains("47")) return 1;
+            if (n.contains("G36")) return 2;
+            if (n.contains("QBZ") || n.contains("95")) return 3;
+            if (n.contains("RPK")) return 4;
+            return Math.floorMod(w.style, 5);
+        }
+
         void drawHeldWeapon() {
             MainActivity.Weapon w = weapons[currentSlot];
             if (w == null) return;
 
-            int base = weaponBaseColor(w);
-            int dark = 0xFF171D26;
-            int accent = weaponAccentColor(w);
-
-            float bob = (Math.abs(moveX) + Math.abs(moveY)) > 0.1f
-                    ? (float) Math.sin(walkTime) * 0.025f : 0f;
-            float ox = aiming ? 0f : 0.32f;
-            float oy = aiming ? -0.23f : -0.38f;
-
+            long now = SystemClock.uptimeMillis();
             float reloadProgress = 0f;
             if (reloadUntil[currentSlot] != 0L) {
                 reloadProgress = 1f - clamp(
-                        (reloadUntil[currentSlot] - SystemClock.uptimeMillis()) /
+                        (reloadUntil[currentSlot] - now) /
                                 (float) Math.max(1, w.reloadTime), 0f, 1f);
             }
-            float swing = (float) Math.sin(reloadProgress * Math.PI);
+            float reloadSwing = (float) Math.sin(reloadProgress * Math.PI);
+            float switchProgress = 1f - switchAnim;
+            float switchDrop = (float) Math.sin(switchProgress * Math.PI) * 0.16f;
+            float moveAmount = clamp(Math.abs(moveX) + Math.abs(moveY), 0f, 1f);
+            float bobX = (float) Math.sin(walkTime * 0.5f) * 0.014f * moveAmount;
+            float bobY = Math.abs((float) Math.sin(walkTime)) * 0.024f * moveAmount
+                    + (float) Math.sin(idleTime * 1.7f) * 0.006f;
+
+            float ox = mix(0.32f, 0.015f, aimBlend) + sprintBlend * 0.10f + bobX;
+            float oy = mix(-0.38f, -0.19f, aimBlend) - sprintBlend * 0.17f
+                    + bobY - reloadSwing * 0.055f - switchDrop;
+            float oz = -0.65f + weaponKick * 0.075f - sprintBlend * 0.10f;
 
             Matrix.setIdentityM(parent, 0);
-            Matrix.translateM(parent, 0, ox, oy + bob - swing * 0.08f,
-                    -0.65f + recoil * 1.5f);
-            Matrix.rotateM(parent, 0, swing * 28f, 1f, 0f, 0f);
+            Matrix.translateM(parent, 0, ox, oy, oz);
+            Matrix.rotateM(parent, 0,
+                    weaponKick * (w.type == MainActivity.SNIPER ? 8f : 5f)
+                            + reloadSwing * 8f + switchDrop * 30f + sprintBlend * 11f,
+                    1f, 0f, 0f);
+            Matrix.rotateM(parent, 0,
+                    (float) Math.sin(walkTime * 0.5f) * moveAmount * 1.8f
+                            - sprintBlend * 9f,
+                    0f, 1f, 0f);
+            Matrix.rotateM(parent, 0,
+                    (float) Math.sin(walkTime) * moveAmount * 2.2f
+                            + sprintBlend * 7f,
+                    0f, 0f, 1f);
 
-            // 前臂与手套
-            boxLocal(parent, 0.18f, -0.16f, 0.12f, 0.20f, 0.20f, 0.48f, 0xFF67715C);
-            boxLocal(parent, -0.16f, -0.12f, -0.28f, 0.17f, 0.18f, 0.40f, 0xFF67715C);
-
+            int base = weaponBaseColor(w);
+            int dark = 0xFF171D26;
+            int accent = weaponAccentColor(w);
             String n = w.name == null ? "" : w.name.toUpperCase(Locale.ROOT);
+
+            // 前臂：深橄榄色战术袖口与手套，降低原版方块感。
+            boxLocal(parent, 0.20f, -0.18f, 0.18f,
+                    0.22f, 0.22f, 0.48f, 0xFF505B4D);
+            boxLocal(parent, -0.20f, -0.16f, -0.31f,
+                    0.18f, 0.19f, 0.44f, 0xFF505B4D);
+
             if (w.type == MainActivity.KNIFE) {
+                Matrix.rotateM(parent, 0, -knifeSwing * 62f, 0f, 1f, 0f);
+                Matrix.rotateM(parent, 0, knifeSwing * 18f, 1f, 0f, 0f);
                 drawKnifeModel(parent, base, accent);
             } else if (w.type == MainActivity.PISTOL) {
-                drawPistolModel(parent, base, dark, accent);
+                drawPistolModel(parent, base, dark, accent, reloadProgress);
             } else if (w.type == MainActivity.SNIPER) {
-                drawSniperModel(parent, base, dark, accent);
+                drawSniperModel(parent, base, dark, accent, reloadProgress);
             } else if (n.contains("气锤") || n.contains("SHOTGUN")) {
-                drawShotgunModel(parent, base, dark, accent);
+                drawShotgunModel(parent, base, dark, accent, reloadProgress);
             } else {
-                drawRifleModel(parent, base, dark, accent, swing);
+                drawRifleModel(parent, w, base, dark, accent, reloadProgress);
             }
 
+            drawWeaponHands(parent, w, reloadProgress, reloadSwing);
             if (muzzleFlash > 0f && w.type != MainActivity.KNIFE) {
-                float s = 0.8f + muzzleFlash * 4f;
-                boxLocal(parent, 0, 0, -1.62f, 0.12f * s, 0.12f * s,
-                        0.20f * s, 0xFFFFC54D);
-                boxLocal(parent, 0, 0, -1.73f, 0.07f * s, 0.07f * s,
-                        0.12f * s, 0xFFFFF1B2);
+                drawMuzzleFlash(parent, muzzleFlash, w);
             }
         }
 
-        void drawRifleModel(float[] p, int base, int dark, int accent, float swing) {
-            // 枪托
-            boxLocal(p, 0, 0, 0.27f, 0.20f, 0.18f, 0.48f, base);
-            boxLocal(p, 0, 0, 0.49f, 0.22f, 0.22f, 0.08f, dark);
-            // 机匣
-            boxLocal(p, 0, 0, -0.17f, 0.23f, 0.19f, 0.48f, base);
-            boxLocal(p, 0, 0.105f, -0.17f, 0.21f, 0.035f, 0.43f, accent);
-            // 护木和散热槽
-            boxLocal(p, 0, 0, -0.53f, 0.22f, 0.19f, 0.42f, blendColor(base, dark, 0.22f));
+        void drawWeaponHands(float[] p, MainActivity.Weapon w,
+                             float reloadProgress, float reloadSwing) {
+            int glove = 0xFF303A35;
+            int seam = 0xFF59645A;
+            float leftMove = smooth(0.10f, 0.38f, reloadProgress)
+                    * (1f - smooth(0.60f, 0.82f, reloadProgress));
+
+            // 右手握把：手掌、拇指与指节。
+            boxLocal(p, 0.17f, -0.29f, 0.17f,
+                    0.20f, 0.16f, 0.22f, glove);
+            boxLocal(p, 0.27f, -0.25f, 0.08f,
+                    0.075f, 0.08f, 0.19f, seam);
+            for (int i = 0; i < 3; i++) {
+                boxLocal(p, 0.12f + i * 0.045f, -0.36f, 0.10f,
+                        0.035f, 0.065f, 0.15f, glove);
+            }
+
+            // 左手托住护木；换弹阶段向弹匣区域移动。
+            boxLocal(p, -0.16f - leftMove * 0.10f,
+                    -0.17f - leftMove * 0.12f,
+                    -0.55f + leftMove * 0.22f,
+                    0.19f, 0.14f, 0.25f, glove);
+            boxLocal(p, -0.16f - leftMove * 0.10f,
+                    -0.11f - leftMove * 0.12f,
+                    -0.48f + leftMove * 0.22f,
+                    0.12f, 0.035f, 0.22f, seam);
+            if (reloadProgress > 0.12f && reloadProgress < 0.78f
+                    && w.type != MainActivity.SNIPER) {
+                boxLocal(p, -0.20f, -0.43f, -0.18f,
+                        0.13f, 0.10f, 0.17f, glove);
+            }
+        }
+
+        void drawMuzzleFlash(float[] p, float strength, MainActivity.Weapon w) {
+            float s = 0.75f + strength * 4.2f;
+            String n = w.name == null ? "" : w.name.toUpperCase(Locale.ROOT);
+            float muzzleZ = -1.72f;
+            if (w.type == MainActivity.SNIPER) muzzleZ = -2.08f;
+            else if (w.type == MainActivity.PISTOL) muzzleZ = -0.79f;
+            else if (n.contains("气锤") || n.contains("SHOTGUN")) muzzleZ = -1.47f;
+            else if (w.type == MainActivity.RIFLE && weaponFamily(w) == 4) muzzleZ = -2.02f;
+            GLES20.glEnable(GLES20.GL_BLEND);
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE);
+            coneZ(p, 0f, 0f, muzzleZ, 0.105f * s,
+                    0.27f * s, 0xDFFF9B35, 0.85f);
+            coneZ(p, 0f, 0f, muzzleZ - 0.02f, 0.055f * s,
+                    0.20f * s, 0xFFFFE9A6, 1.15f);
+            boxLocalGlow(p, 0f, 0f, muzzleZ - 0.08f,
+                    0.055f * s, 0.055f * s, 0.20f * s,
+                    0xCCFFF3C2, 1.0f);
+            GLES20.glDisable(GLES20.GL_BLEND);
+        }
+
+        void drawShells() {
+            Matrix.setIdentityM(parent, 0);
+            for (Shell sh : shells) {
+                float fade = clamp(sh.life / 0.72f, 0f, 1f);
+                int shellColor = fade > 0.35f ? 0xFFC5A45E : 0xFF92784A;
+                boxLocalRot(parent, sh.x, sh.y, sh.z,
+                        0.025f, 0.025f, 0.085f, shellColor,
+                        sh.spin * 0.7f, sh.spin, sh.spin * 0.3f);
+                boxLocal(parent, sh.x, sh.y, sh.z - 0.045f,
+                        0.027f, 0.027f, 0.018f, 0xFFE0C27C);
+            }
+        }
+
+        void drawRifleModel(float[] p, MainActivity.Weapon w,
+                            int base, int dark, int accent, float reloadProgress) {
+            int family = weaponFamily(w);
+            if (family == 1) drawAKModel(p, base, dark, accent, reloadProgress);
+            else if (family == 2) drawG36Model(p, base, dark, accent, reloadProgress);
+            else if (family == 3) drawBullpupModel(p, base, dark, accent, reloadProgress);
+            else if (family == 4) drawRPKModel(p, base, dark, accent, reloadProgress);
+            else drawM4Model(p, base, dark, accent, reloadProgress);
+        }
+
+        void drawM4Model(float[] p, int base, int dark, int accent, float reloadProgress) {
+            int polymer = blendColor(base, dark, 0.20f);
+            float magDrop = smooth(0.12f, 0.34f, reloadProgress)
+                    * (1f - smooth(0.48f, 0.68f, reloadProgress));
+
+            // 可伸缩枪托与缓冲管
+            boxLocal(p, 0f, 0f, 0.34f, 0.19f, 0.18f, 0.48f, polymer);
+            boxLocal(p, 0f, 0f, 0.59f, 0.22f, 0.23f, 0.075f, dark);
+            cylinderZ(p, 0f, 0f, 0.06f, 0.052f, 0.34f, 0xFF343B43);
+            boxLocal(p, 0f, 0.105f, 0.36f, 0.16f, 0.035f, 0.34f, 0xFF222A32);
+
+            // 上下机匣、抛壳窗与拉机柄装饰
+            boxLocal(p, 0f, 0.015f, -0.15f, 0.24f, 0.22f, 0.48f, base);
+            boxLocal(p, 0f, 0.125f, -0.15f, 0.22f, 0.045f, 0.43f,
+                    blendColor(base, 0xFFD5DCE4, 0.16f));
+            boxLocal(p, 0.128f, 0.025f, -0.12f, 0.018f, 0.09f, 0.17f, dark);
+            boxLocal(p, 0.145f, 0.025f, -0.12f, 0.012f, 0.045f, 0.11f, 0xFF737D87);
+            boxLocal(p, -0.11f, 0.16f, 0.02f, 0.09f, 0.035f, 0.12f, dark);
+
+            // M-LOK 护木、四面导轨与枪管
+            boxLocal(p, 0f, 0f, -0.57f, 0.23f, 0.20f, 0.48f, polymer);
+            boxLocal(p, 0f, 0.14f, -0.55f, 0.27f, 0.045f, 0.54f, dark);
+            boxLocal(p, 0f, -0.13f, -0.55f, 0.25f, 0.035f, 0.48f, dark);
+            boxLocal(p, 0.125f, 0f, -0.55f, 0.035f, 0.17f, 0.48f, dark);
+            boxLocal(p, -0.125f, 0f, -0.55f, 0.035f, 0.17f, 0.48f, dark);
+            for (int i = 0; i < 7; i++) {
+                float z = -0.34f - i * 0.065f;
+                boxLocal(p, 0.145f, 0.015f, z, 0.012f, 0.055f, 0.022f, 0xFF8B949E);
+                boxLocal(p, -0.145f, 0.015f, z, 0.012f, 0.055f, 0.022f, 0xFF8B949E);
+            }
+            cylinderZ(p, 0f, 0f, -0.78f, 0.036f, 0.91f, 0xFF242B33);
+            cylinderZ(p, 0f, 0f, -1.66f, 0.052f, 0.13f, 0xFF12171D);
+            cylinderZ(p, 0f, 0f, -1.63f, 0.058f, 0.035f, accent);
+            boxLocal(p, 0f, 0.19f, -1.16f, 0.055f, 0.12f, 0.07f, dark);
+            boxLocal(p, 0f, 0.19f, -0.20f, 0.055f, 0.11f, 0.07f, dark);
+
+            // 30发弹匣、底板、握把与扳机护圈
+            boxLocal(p, 0f, -0.245f - magDrop * 0.30f, -0.16f,
+                    0.16f, 0.36f, 0.22f, dark);
+            boxLocal(p, 0f, -0.425f - magDrop * 0.30f, -0.16f,
+                    0.17f, 0.035f, 0.23f, 0xFF303840);
             for (int i = 0; i < 4; i++) {
-                boxLocal(p, 0.115f, -0.01f, -0.40f - i * 0.075f,
-                        0.015f, 0.10f, 0.025f, dark);
+                boxLocal(p, 0.084f, -0.20f - i * 0.045f, -0.16f,
+                        0.012f, 0.018f, 0.17f, 0xFF525C66);
             }
-            // 枪管、枪口
-            cylinderZ(p, 0, 0, -0.70f, 0.035f, 0.95f, dark);
-            cylinderZ(p, 0, 0, -1.57f, 0.052f, 0.12f, 0xFF10151D);
-            cylinderZ(p, 0, 0, -1.53f, 0.058f, 0.035f, accent);
-            // 弹匣：换弹时下移
-            float drop = swing * 0.14f;
-            boxLocal(p, 0, -0.22f - drop, -0.18f, 0.16f, 0.37f, 0.22f, dark);
-            boxLocal(p, 0, -0.405f - drop, -0.18f, 0.17f, 0.035f, 0.23f, 0xFF252C34);
-            // 握把、扳机、导轨
-            boxLocal(p, 0.07f, -0.22f, 0.05f, 0.14f, 0.32f, 0.16f, dark);
-            boxLocal(p, 0, -0.12f, -0.10f, 0.16f, 0.035f, 0.12f, 0xFF10151D);
-            boxLocal(p, 0, -0.17f, -0.10f, 0.025f, 0.10f, 0.025f, 0xFFB8C0C8);
-            boxLocal(p, 0, 0.14f, -0.17f, 0.18f, 0.035f, 0.52f, dark);
-            boxLocal(p, 0, 0.20f, -0.10f, 0.06f, 0.10f, 0.07f, dark);
-            boxLocal(p, 0, 0.20f, -0.96f, 0.06f, 0.10f, 0.07f, dark);
-            boxLocal(p, 0.125f, 0.02f, -0.20f, 0.018f, 0.055f, 0.22f, accent);
+            boxLocalRot(p, 0.075f, -0.245f, 0.10f,
+                    0.15f, 0.34f, 0.17f, 0xFF252C34, -10f, 0f, 0f);
+            boxLocal(p, 0f, -0.13f, 0.015f, 0.17f, 0.035f, 0.13f, dark);
+            boxLocal(p, 0f, -0.20f, 0.02f, 0.035f, 0.10f, 0.035f, 0xFFB6BFC8);
+            boxLocal(p, 0f, -0.18f, -0.06f, 0.18f, 0.025f, 0.025f, dark);
+
+            // 顶部红点瞄具
+            boxLocal(p, 0f, 0.20f, -0.30f, 0.19f, 0.045f, 0.24f, dark);
+            boxLocal(p, 0f, 0.28f, -0.30f, 0.13f, 0.11f, 0.15f, 0xFF252E38);
+            boxLocalGlow(p, 0f, 0.29f, -0.30f, 0.045f, 0.018f, 0.018f,
+                    0xFF64D7FF, 0.28f);
         }
 
-        void drawSniperModel(float[] p, int base, int dark, int accent) {
-            boxLocal(p, 0, 0, 0.30f, 0.22f, 0.20f, 0.62f, base);
-            boxLocal(p, 0, 0, 0.59f, 0.24f, 0.24f, 0.08f, dark);
-            boxLocal(p, 0, 0, -0.18f, 0.25f, 0.22f, 0.48f, base);
-            boxLocal(p, 0, -0.22f, -0.18f, 0.17f, 0.37f, 0.22f, dark);
-            cylinderZ(p, 0, 0, -0.38f, 0.04f, 1.35f, dark);
-            cylinderZ(p, 0, 0, -1.68f, 0.06f, 0.14f, 0xFF10151D);
-            boxLocal(p, 0, 0.18f, -0.18f, 0.20f, 0.08f, 0.48f, dark);
-            cylinderZ(p, 0, 0.22f, -0.12f, 0.09f, 0.55f, 0xFF252E3B);
-            cylinderZ(p, 0, 0.22f, -0.12f, 0.12f, 0.07f, accent);
-            cylinderZ(p, 0, 0.22f, -0.62f, 0.12f, 0.07f, accent);
-            boxLocal(p, -0.11f, -0.36f, -0.75f, 0.045f, 0.42f, 0.045f, dark);
-            boxLocal(p, 0.11f, -0.36f, -0.75f, 0.045f, 0.42f, 0.045f, dark);
+        void drawAKModel(float[] p, int base, int dark, int accent, float reloadProgress) {
+            int wood = (base == 0xFFFFC928 || base == 0xFF83CFF5)
+                    ? blendColor(base, 0xFF795437, 0.55f) : 0xFF795437;
+            float magDrop = smooth(0.12f, 0.34f, reloadProgress)
+                    * (1f - smooth(0.48f, 0.68f, reloadProgress));
+
+            // 木质枪托与护木
+            boxLocalRot(p, 0f, 0f, 0.36f, 0.20f, 0.18f, 0.58f, wood, 0f, 0f, -3f);
+            boxLocal(p, 0f, 0f, 0.64f, 0.22f, 0.22f, 0.07f, dark);
+            boxLocal(p, 0f, 0f, -0.53f, 0.23f, 0.22f, 0.46f, wood);
+            boxLocal(p, 0f, 0.13f, -0.53f, 0.25f, 0.035f, 0.45f, 0xFF4B3527);
+
+            // 机匣与机匣盖
+            boxLocal(p, 0f, 0.01f, -0.12f, 0.24f, 0.22f, 0.55f, base);
+            boxLocal(p, 0f, 0.14f, -0.12f, 0.22f, 0.045f, 0.53f, blendColor(base, 0xFFD6D9DC, 0.13f));
+            boxLocal(p, 0.13f, 0.02f, -0.10f, 0.018f, 0.08f, 0.20f, dark);
+            cylinderZ(p, -0.13f, 0.13f, -0.02f, 0.035f, 0.16f, 0xFF303740);
+
+            // 枪管、导气管、准星和环形枪口
+            cylinderZ(p, 0f, 0.025f, -0.72f, 0.035f, 1.02f, 0xFF242A31);
+            cylinderZ(p, 0f, 0.12f, -0.66f, 0.025f, 0.62f, 0xFF353C43);
+            cylinderZ(p, 0f, 0.025f, -1.70f, 0.055f, 0.14f, dark);
+            boxLocal(p, 0f, 0.17f, -1.22f, 0.055f, 0.14f, 0.06f, dark);
+            boxLocal(p, 0f, 0.18f, -0.16f, 0.05f, 0.10f, 0.07f, dark);
+
+            // 弧形弹匣分段，形成 AK 轮廓
+            boxLocalRot(p, 0f, -0.22f - magDrop * 0.25f, -0.18f,
+                    0.16f, 0.23f, 0.22f, dark, -5f, 0f, 0f);
+            boxLocalRot(p, 0f, -0.39f - magDrop * 0.25f, -0.24f,
+                    0.15f, 0.19f, 0.22f, dark, -13f, 0f, 0f);
+            boxLocalRot(p, 0f, -0.53f - magDrop * 0.25f, -0.34f,
+                    0.14f, 0.13f, 0.20f, dark, -21f, 0f, 0f);
+            boxLocal(p, 0f, -0.60f - magDrop * 0.25f, -0.39f,
+                    0.15f, 0.035f, 0.20f, 0xFF303840);
+
+            // 握把、扳机护圈与木质握持区域
+            boxLocalRot(p, 0.07f, -0.25f, 0.10f,
+                    0.15f, 0.34f, 0.18f, 0xFF292E34, -11f, 0f, 0f);
+            boxLocal(p, 0f, -0.13f, -0.02f, 0.17f, 0.035f, 0.13f, dark);
+            boxLocal(p, 0f, -0.18f, -0.04f, 0.03f, 0.10f, 0.03f, 0xFFB6BFC8);
+            boxLocal(p, 0f, 0.20f, -0.14f, 0.17f, 0.035f, 0.50f, dark);
+            for (int i = 0; i < 5; i++) {
+                boxLocal(p, 0.12f, 0.02f, -0.38f - i * 0.065f,
+                        0.012f, 0.075f, 0.018f, 0xFF3A3028);
+            }
+            boxLocal(p, 0.15f, 0.03f, -0.10f, 0.025f, 0.08f, 0.12f, accent);
         }
 
-        void drawPistolModel(float[] p, int base, int dark, int accent) {
-            boxLocal(p, 0, 0.02f, -0.10f, 0.20f, 0.17f, 0.42f, base);
-            boxLocal(p, 0, 0.12f, -0.10f, 0.18f, 0.035f, 0.40f, accent);
-            cylinderZ(p, 0, 0.02f, -0.30f, 0.035f, 0.45f, dark);
-            cylinderZ(p, 0, 0.02f, -0.72f, 0.05f, 0.08f, 0xFF10151D);
-            boxLocal(p, 0.02f, -0.19f, 0.08f, 0.17f, 0.42f, 0.22f, dark);
-            boxLocal(p, 0, -0.08f, -0.04f, 0.18f, 0.035f, 0.15f, dark);
-            boxLocal(p, 0, 0.15f, -0.34f, 0.045f, 0.08f, 0.045f, accent);
+        void drawG36Model(float[] p, int base, int dark, int accent, float reloadProgress) {
+            int polymer = blendColor(base, dark, 0.16f);
+            float magDrop = smooth(0.12f, 0.34f, reloadProgress)
+                    * (1f - smooth(0.48f, 0.68f, reloadProgress));
+            boxLocal(p, 0f, 0f, 0.34f, 0.20f, 0.20f, 0.56f, polymer);
+            boxLocal(p, 0f, 0f, 0.62f, 0.22f, 0.22f, 0.07f, dark);
+            boxLocal(p, 0f, 0.02f, -0.12f, 0.25f, 0.23f, 0.52f, base);
+            boxLocal(p, 0f, 0.01f, -0.57f, 0.22f, 0.20f, 0.48f, polymer);
+            cylinderZ(p, 0f, 0f, -0.78f, 0.035f, 0.91f, dark);
+            cylinderZ(p, 0f, 0f, -1.66f, 0.052f, 0.13f, 0xFF111820);
+            boxLocal(p, 0f, 0.23f, -0.20f, 0.20f, 0.08f, 0.68f, dark);
+            boxLocal(p, 0f, 0.34f, -0.20f, 0.11f, 0.14f, 0.42f, 0xFF303944);
+            boxLocal(p, 0f, 0.39f, -0.20f, 0.06f, 0.025f, 0.31f, accent);
+            boxLocal(p, 0f, 0.25f, -0.20f, 0.06f, 0.07f, 0.08f, 0xFF5ACAF2);
+            boxLocal(p, 0f, -0.24f - magDrop * 0.3f, -0.18f,
+                    0.16f, 0.40f, 0.22f, 0xFF303A43);
+            for (int i = 0; i < 4; i++) {
+                boxLocal(p, 0.085f, -0.12f - i * 0.07f - magDrop * 0.3f,
+                        -0.18f, 0.012f, 0.035f, 0.17f, 0xFF7895A5);
+            }
+            boxLocalRot(p, 0.07f, -0.24f, 0.10f,
+                    0.15f, 0.34f, 0.17f, dark, -10f, 0f, 0f);
+            boxLocal(p, 0f, -0.14f, -0.04f, 0.17f, 0.035f, 0.13f, dark);
+            boxLocal(p, 0f, 0.16f, -0.55f, 0.25f, 0.035f, 0.50f, dark);
+        }
+
+        void drawBullpupModel(float[] p, int base, int dark, int accent, float reloadProgress) {
+            float magDrop = smooth(0.12f, 0.34f, reloadProgress)
+                    * (1f - smooth(0.48f, 0.68f, reloadProgress));
+            int polymer = blendColor(base, dark, 0.22f);
+            // QBZ式紧凑无托布局：机匣与弹匣靠后，枪管较长。
+            boxLocal(p, 0f, 0f, 0.34f, 0.25f, 0.25f, 0.78f, polymer);
+            boxLocal(p, 0f, 0.02f, -0.16f, 0.24f, 0.22f, 0.50f, base);
+            boxLocal(p, 0f, 0.16f, -0.12f, 0.22f, 0.045f, 0.62f, dark);
+            boxLocal(p, 0f, -0.22f - magDrop * 0.3f, 0.30f,
+                    0.16f, 0.40f, 0.22f, dark);
+            boxLocal(p, 0f, -0.42f - magDrop * 0.3f, 0.30f,
+                    0.17f, 0.035f, 0.23f, 0xFF303840);
+            boxLocalRot(p, 0.08f, -0.25f, -0.03f,
+                    0.15f, 0.34f, 0.17f, dark, -10f, 0f, 0f);
+            boxLocal(p, 0f, -0.13f, 0.12f, 0.17f, 0.035f, 0.13f, dark);
+            boxLocal(p, 0f, 0.01f, -0.57f, 0.22f, 0.19f, 0.48f, polymer);
+            cylinderZ(p, 0f, 0f, -0.79f, 0.034f, 0.92f, dark);
+            cylinderZ(p, 0f, 0f, -1.68f, 0.052f, 0.13f, 0xFF111820);
+            boxLocal(p, 0f, 0.24f, -0.18f, 0.22f, 0.08f, 0.74f, dark);
+            boxLocal(p, 0f, 0.34f, -0.18f, 0.10f, 0.13f, 0.42f, polymer);
+            boxLocalGlow(p, 0f, 0.35f, -0.18f, 0.035f, 0.02f, 0.20f,
+                    0xFF62D7FF, 0.20f);
+            boxLocal(p, 0.13f, 0.02f, -0.28f, 0.025f, 0.10f, 0.25f, accent);
+        }
+
+        void drawRPKModel(float[] p, int base, int dark, int accent, float reloadProgress) {
+            float magDrop = smooth(0.12f, 0.34f, reloadProgress)
+                    * (1f - smooth(0.48f, 0.68f, reloadProgress));
+            int wood = base == 0xFFFFC928 ? 0xFF8A673E : 0xFF725039;
+            boxLocal(p, 0f, 0f, 0.35f, 0.22f, 0.20f, 0.58f, wood);
+            boxLocal(p, 0f, 0f, -0.12f, 0.25f, 0.22f, 0.56f, base);
+            boxLocal(p, 0f, 0f, -0.60f, 0.24f, 0.22f, 0.48f, wood);
+            cylinderZ(p, 0f, 0.02f, -0.78f, 0.043f, 1.18f, dark);
+            cylinderZ(p, 0f, 0.02f, -1.92f, 0.06f, 0.16f, dark);
+            boxLocal(p, 0f, 0.20f, -1.42f, 0.06f, 0.14f, 0.07f, dark);
+            boxLocal(p, 0f, 0.20f, -0.18f, 0.06f, 0.12f, 0.07f, dark);
+            // 大容量弹匣
+            boxLocalRot(p, 0f, -0.26f - magDrop * 0.3f, -0.18f,
+                    0.18f, 0.44f, 0.25f, dark, -12f, 0f, 0f);
+            boxLocal(p, 0f, -0.49f - magDrop * 0.3f, -0.24f,
+                    0.19f, 0.035f, 0.25f, 0xFF303840);
+            boxLocalRot(p, 0.08f, -0.24f, 0.10f,
+                    0.15f, 0.34f, 0.17f, dark, -10f, 0f, 0f);
+            // 折叠两脚架
+            boxLocalRot(p, -0.11f, -0.23f, -1.02f,
+                    0.035f, 0.52f, 0.035f, dark, 0f, 0f, -8f);
+            boxLocalRot(p, 0.11f, -0.23f, -1.02f,
+                    0.035f, 0.52f, 0.035f, dark, 0f, 0f, 8f);
+            boxLocal(p, 0f, 0.15f, -0.58f, 0.24f, 0.035f, 0.70f, dark);
+            for (int i = 0; i < 7; i++) {
+                boxLocal(p, 0.13f, 0.02f, -0.42f - i * 0.065f,
+                        0.015f, 0.06f, 0.02f, accent);
+            }
+        }
+
+        void drawSniperModel(float[] p, int base, int dark, int accent, float reloadProgress) {
+            float magDrop = smooth(0.12f, 0.34f, reloadProgress)
+                    * (1f - smooth(0.48f, 0.68f, reloadProgress));
+            float bolt = smooth(0.68f, 0.88f, reloadProgress)
+                    * (1f - smooth(0.90f, 0.99f, reloadProgress));
+
+            // AWP式枪托、托腮板与机匣
+            boxLocal(p, 0f, 0f, 0.38f, 0.24f, 0.22f, 0.70f, base);
+            boxLocal(p, 0f, 0.14f, 0.39f, 0.20f, 0.055f, 0.36f, dark);
+            boxLocal(p, 0f, 0f, -0.17f, 0.27f, 0.24f, 0.52f, base);
+            boxLocal(p, 0f, -0.20f, -0.18f, 0.18f, 0.38f, 0.24f, dark);
+            boxLocal(p, 0f, -0.40f, -0.18f, 0.20f, 0.045f, 0.26f, 0xFF303943);
+
+            // 长枪管、枪口制退器与浮置护木
+            boxLocal(p, 0f, 0.04f, -0.55f, 0.23f, 0.16f, 0.40f, blendColor(base, dark, 0.24f));
+            cylinderZ(p, 0f, 0.02f, -0.76f, 0.042f, 1.23f, dark);
+            cylinderZ(p, 0f, 0.02f, -1.94f, 0.065f, 0.16f, 0xFF10151D);
+            cylinderZ(p, 0f, 0.02f, -1.90f, 0.071f, 0.035f, accent);
+
+            // 高倍瞄准镜：镜筒、前后镜环、镜片与支架
+            boxLocal(p, 0f, 0.20f, -0.18f, 0.22f, 0.075f, 0.55f, dark);
+            cylinderZ(p, 0f, 0.31f, -0.12f, 0.095f, 0.72f, 0xFF252D38);
+            cylinderZ(p, 0f, 0.31f, -0.10f, 0.125f, 0.075f, 0xFF4C5968);
+            cylinderZ(p, 0f, 0.31f, -0.78f, 0.125f, 0.075f, 0xFF4C5968);
+            cylinderZ(p, 0f, 0.31f, -0.80f, 0.105f, 0.025f, 0xFF69B9D9);
+            cylinderZ(p, 0f, 0.31f, -0.08f, 0.105f, 0.025f, 0xFF385D79);
+            boxLocal(p, 0f, 0.43f, -0.42f, 0.11f, 0.055f, 0.12f, dark);
+            boxLocal(p, 0f, 0.43f, -0.42f, 0.04f, 0.12f, 0.045f, 0xFF596573);
+
+            // 枪机拉柄随换弹阶段后拉
+            boxLocal(p, 0.16f + bolt * 0.09f, 0.04f, -0.05f,
+                    0.12f, 0.045f, 0.07f, dark);
+            boxLocal(p, 0.22f + bolt * 0.09f, 0.04f, -0.05f,
+                    0.05f, 0.13f, 0.05f, 0xFFB4BDC6);
+
+            // 可拆卸弹匣、扳机护圈、握把
+            boxLocal(p, 0f, -0.25f - magDrop * 0.30f, -0.18f,
+                    0.16f, 0.34f, 0.22f, dark);
+            boxLocal(p, 0f, -0.42f - magDrop * 0.30f, -0.18f,
+                    0.17f, 0.035f, 0.23f, 0xFF303840);
+            boxLocalRot(p, 0.08f, -0.24f, 0.10f,
+                    0.15f, 0.34f, 0.17f, dark, -10f, 0f, 0f);
+
+            // 两脚架与枪托底板
+            boxLocalRot(p, -0.11f, -0.33f, -0.94f,
+                    0.035f, 0.42f, 0.035f, dark, 0f, 0f, -8f);
+            boxLocalRot(p, 0.11f, -0.33f, -0.94f,
+                    0.035f, 0.42f, 0.035f, dark, 0f, 0f, 8f);
+            boxLocal(p, 0f, -0.02f, 0.74f, 0.24f, 0.23f, 0.06f, 0xFF222831);
+        }
+
+        void drawPistolModel(float[] p, int base, int dark, int accent, float reloadProgress) {
+            float magDrop = smooth(0.12f, 0.34f, reloadProgress)
+                    * (1f - smooth(0.48f, 0.68f, reloadProgress));
+            float slideBack = smooth(0.70f, 0.90f, reloadProgress) * 0.10f;
+            // 套筒座与独立滑套；滑套在射击/换弹阶段产生短行程位移。
+            boxLocal(p, 0f, -0.005f, -0.10f, 0.20f, 0.105f, 0.48f, 0xFF343B43);
+            boxLocal(p, 0f, 0.105f, -0.10f + slideBack, 0.22f, 0.12f, 0.52f, base);
+            boxLocal(p, 0f, 0.17f, -0.10f + slideBack, 0.20f, 0.025f, 0.46f,
+                    blendColor(base, 0xFFD9E0E7, 0.18f));
+            boxLocal(p, 0.115f, 0.08f, -0.08f + slideBack, 0.015f, 0.07f, 0.15f, dark);
+            for (int i = 0; i < 5; i++) {
+                boxLocal(p, 0.12f, 0.02f, 0.02f + i * 0.035f,
+                        0.012f, 0.10f, 0.012f, 0xFF929BA4);
+            }
+            cylinderZ(p, 0f, 0.035f, -0.30f, 0.036f, 0.50f, dark);
+            cylinderZ(p, 0f, 0.035f, -0.77f, 0.052f, 0.085f, 0xFF10151D);
+            boxLocal(p, 0f, 0.19f, -0.30f, 0.045f, 0.075f, 0.05f, dark);
+            boxLocal(p, 0f, 0.19f, 0.02f, 0.045f, 0.075f, 0.05f, dark);
+            // 握把纹理与弹匣
+            boxLocalRot(p, 0.02f, -0.22f, 0.10f,
+                    0.18f, 0.43f, 0.23f, dark, -12f, 0f, 0f);
+            boxLocal(p, 0.02f, -0.44f - magDrop * 0.30f, 0.10f,
+                    0.16f, 0.035f, 0.20f, 0xFF3A424A);
+            for (int i = 0; i < 4; i++) {
+                boxLocal(p, 0.115f, -0.22f - i * 0.045f, 0.10f,
+                        0.012f, 0.018f, 0.16f, 0xFF737D87);
+            }
+            boxLocal(p, 0f, -0.09f, -0.06f, 0.18f, 0.035f, 0.16f, dark);
+            boxLocal(p, 0f, -0.17f, -0.07f, 0.025f, 0.10f, 0.025f, 0xFFB8C0C8);
+            // 滑套后坐小幅后移
+            boxLocal(p, 0f, 0.105f, -0.10f + slideBack,
+                    0.225f, 0.12f, 0.50f, blendColor(base, dark, 0.06f));
+            boxLocal(p, 0.12f, 0.11f, -0.08f + slideBack,
+                    0.014f, 0.075f, 0.14f, dark);
         }
 
         void drawKnifeModel(float[] p, int base, int accent) {
-            boxLocal(p, 0, 0, 0.18f, 0.15f, 0.15f, 0.38f, 0xFF252A31);
-            for (int i = 0; i < 4; i++) {
-                boxLocal(p, 0.08f, 0, 0.06f + i * 0.07f,
-                        0.018f, 0.17f, 0.025f, accent);
+            boxLocal(p, 0f, 0f, 0.18f, 0.16f, 0.15f, 0.40f, 0xFF242A31);
+            for (int i = 0; i < 5; i++) {
+                boxLocal(p, 0.085f, 0f, 0.03f + i * 0.065f,
+                        0.018f, 0.17f, 0.018f, accent);
             }
-            boxLocal(p, 0, 0, -0.04f, 0.25f, 0.06f, 0.07f, accent);
-            boxLocal(p, 0, 0, -0.42f, 0.14f, 0.055f, 0.70f, base);
-            boxLocal(p, 0, -0.035f, -0.42f, 0.13f, 0.018f, 0.68f, 0xFFE4EDF5);
-            boxLocal(p, 0, 0, -0.79f, 0.035f, 0.045f, 0.10f, 0xFFDDE6EE);
+            boxLocal(p, 0f, 0f, -0.06f, 0.26f, 0.065f, 0.075f, accent);
+            boxLocal(p, 0f, 0f, -0.42f, 0.14f, 0.055f, 0.70f, base);
+            boxLocal(p, 0f, -0.035f, -0.42f, 0.13f, 0.018f, 0.68f, 0xFFE4EDF5);
+            boxLocal(p, 0f, 0.035f, -0.42f, 0.035f, 0.018f, 0.60f,
+                    blendColor(base, 0xFFFFFFFF, 0.42f));
+            boxLocal(p, 0f, 0f, -0.79f, 0.035f, 0.045f, 0.10f, 0xFFDDE6EE);
         }
 
-        void drawShotgunModel(float[] p, int base, int dark, int accent) {
-            boxLocal(p, 0, 0, 0.25f, 0.22f, 0.18f, 0.55f, dark);
-            boxLocal(p, 0, 0, -0.18f, 0.24f, 0.24f, 0.52f, base);
-            cylinderZ(p, 0, 0.02f, -0.40f, 0.065f, 1.0f, dark);
-            cylinderZ(p, 0, 0.02f, -1.35f, 0.085f, 0.12f, accent);
-            cylinderZ(p, 0, -0.12f, -0.40f, 0.035f, 0.82f, 0xFF555D64);
-            boxLocal(p, 0, -0.22f, -0.15f, 0.17f, 0.30f, 0.22f, dark);
-            boxLocal(p, 0, 0.17f, -0.15f, 0.17f, 0.05f, 0.48f, dark);
+        void drawShotgunModel(float[] p, int base, int dark, int accent, float reloadProgress) {
+            float pump = (float) Math.sin(reloadProgress * Math.PI) * 0.12f;
+            boxLocal(p, 0f, 0f, 0.34f, 0.22f, 0.19f, 0.58f, dark);
+            boxLocal(p, 0f, 0f, 0.62f, 0.23f, 0.22f, 0.07f, 0xFF222831);
+            boxLocal(p, 0f, 0f, -0.12f, 0.25f, 0.23f, 0.48f, base);
+            cylinderZ(p, -0.07f, 0.02f, -0.42f, 0.052f, 1.05f, dark);
+            cylinderZ(p, 0.07f, 0.02f, -0.42f, 0.052f, 1.05f, dark);
+            cylinderZ(p, -0.07f, 0.02f, -1.43f, 0.068f, 0.13f, 0xFF111820);
+            cylinderZ(p, 0.07f, 0.02f, -1.43f, 0.068f, 0.13f, 0xFF111820);
+            boxLocal(p, 0f, -0.12f, -0.42f + pump,
+                    0.27f, 0.20f, 0.38f, blendColor(base, dark, 0.18f));
+            boxLocal(p, 0f, -0.24f, -0.14f, 0.18f, 0.34f, 0.22f, dark);
+            boxLocal(p, 0f, 0.18f, -0.16f, 0.18f, 0.05f, 0.52f, dark);
+            boxLocal(p, 0f, 0.25f, -0.18f, 0.045f, 0.10f, 0.08f, accent);
         }
 
         int blendColor(int a, int b, float t) {
@@ -1129,6 +1593,29 @@ public class GameView extends FrameLayout {
                 float[] cap0 = {0f,0f,1f}, cap1 = {0f,0f,-1f};
                 addVertex(data, center0, cap0); addVertex(data, p3, cap0); addVertex(data, p0, cap0);
                 addVertex(data, center1, cap1); addVertex(data, p1, cap1); addVertex(data, p2, cap1);
+            }
+            return toBuffer(data);
+        }
+
+        FloatBuffer createCone(int segments) {
+            ArrayList<Float> data = new ArrayList<>();
+            float[] tip = {0f, 0f, -1f};
+            for (int i = 0; i < segments; i++) {
+                double a0 = 2.0 * Math.PI * i / segments;
+                double a1 = 2.0 * Math.PI * (i + 1) / segments;
+                float c0 = (float) Math.cos(a0), s0 = (float) Math.sin(a0);
+                float c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
+                float[] p0 = {c0 * 0.5f, s0 * 0.5f, 0f};
+                float[] p1 = {c1 * 0.5f, s1 * 0.5f, 0f};
+                float nx = c0 + c1, ny = s0 + s1;
+                float inv = 1f / (float) Math.sqrt(nx * nx + ny * ny + 0.55f * 0.55f);
+                float[] n = {nx * inv, ny * inv, 0.55f * inv};
+                addVertex(data, tip, n);
+                addVertex(data, p0, n);
+                addVertex(data, p1, n);
+                addVertex(data, new float[]{0f, 0f, 0f}, new float[]{0f, 0f, 1f});
+                addVertex(data, p1, new float[]{0f, 0f, 1f});
+                addVertex(data, p0, new float[]{0f, 0f, 1f});
             }
             return toBuffer(data);
         }

@@ -141,6 +141,9 @@ public class MainActivity extends Activity {
 
     GameView game;
 
+    // A阶段：独立的3D武器详情检视视图。
+    private Weapon3DView weapon3DView;
+
     // ==============================
     // 应用初始化
     // ==============================
@@ -168,6 +171,30 @@ public class MainActivity extends Activity {
         loadGame();
 
         showMenu();
+    }
+
+    @Override
+    protected void onPause() {
+        if (weapon3DView != null) {
+            weapon3DView.onPause();
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (weapon3DView != null) {
+            weapon3DView.onResume();
+        }
+    }
+
+    /** 离开武器详情页时停止GL线程，避免后台继续渲染。 */
+    private void closeWeapon3DPreview() {
+        if (weapon3DView != null) {
+            weapon3DView.onPause();
+            weapon3DView = null;
+        }
     }
 
     void immersive() {
@@ -2350,6 +2377,8 @@ public class MainActivity extends Activity {
 
     void showMenu() {
 
+        closeWeapon3DPreview();
+
         if(game != null) {
 
             game.active = false;
@@ -2704,6 +2733,8 @@ public class MainActivity extends Activity {
 
     void showWeapons() {
 
+        closeWeapon3DPreview();
+
         LinearLayout root =
             createPage();
 
@@ -2926,82 +2957,204 @@ public class MainActivity extends Activity {
 
     void showWeaponDetails(int index) {
 
-        Weapon w = weapons.get(index);
+        if (index < 0 || index >= weapons.size()) {
+            Toast.makeText(
+                this,
+                "武器数据不存在",
+                Toast.LENGTH_SHORT
+            ).show();
+            return;
+        }
 
-        LinearLayout panel =
-            new LinearLayout(this);
+        closeWeapon3DPreview();
 
-        panel.setOrientation(
-            LinearLayout.VERTICAL
+        final Weapon w = weapons.get(index);
+
+        // 页面采用横屏左右布局：左侧3D模型，右侧属性与操作。
+        LinearLayout root = createPage();
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView title = createLabel(
+            w.name + "  ·  " + QUALITY[w.grade],
+            21,
+            COLORS[w.grade]
+        );
+        title.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
+        header.addView(
+            title,
+            new LinearLayout.LayoutParams(0, 52, 1f)
         );
 
-        panel.addView(
-            new WeaponPreview(this, w),
-            new LinearLayout.LayoutParams(
-                -1, 180
-            )
+        Button back = createButton(
+            "返回仓库",
+            this::showWeapons
+        );
+        header.addView(
+            back,
+            new LinearLayout.LayoutParams(116, 48)
         );
 
-        panel.addView(
-            createLabel(
-                "武器：" + w.name +
-                "\n类型：" + w.typeName() +
-                "\n品质：" + QUALITY[w.grade] +
-                "\n评级：" + GRADES[w.grade] +
-                "\n伤害：" + w.damage +
-                "\n弹匣容量：" +
-                (
-                    w.type == KNIFE
-                        ? "无限"
-                        : w.magazine
-                ) +
-                "\n射击间隔：" +
-                w.interval + "ms",
-                15,
-                Color.WHITE
-            )
+        root.addView(
+            header,
+            new LinearLayout.LayoutParams(-1, 54)
         );
 
-        AlertDialog.Builder dialog =
-            new AlertDialog.Builder(this);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.HORIZONTAL);
 
-        dialog.setTitle(w.name);
+        root.addView(
+            body,
+            new LinearLayout.LayoutParams(-1, 0, 1f)
+        );
 
-        dialog.setView(panel);
+        // 直接调用项目已有的OpenGL ES 2.0武器预览组件。
+        weapon3DView = new Weapon3DView(
+            this,
+            w.name,
+            w.type,
+            w.grade,
+            w.style
+        );
+        weapon3DView.setContentDescription(
+            w.name + " 三维武器模型。单指拖动旋转，双指捏合缩放。"
+        );
 
-        if(w.unlocked()) {
+        body.addView(
+            weapon3DView,
+            new LinearLayout.LayoutParams(0, -1, 1.55f)
+        );
 
-            dialog.setPositiveButton(
+        LinearLayout side = new LinearLayout(this);
+        side.setOrientation(LinearLayout.VERTICAL);
+        side.setPadding(8, 6, 8, 6);
+        side.setBackgroundColor(PANEL);
+
+        body.addView(
+            side,
+            new LinearLayout.LayoutParams(0, -1, 1f)
+        );
+
+        String magazineText = w.type == KNIFE
+            ? "无限"
+            : String.valueOf(w.magazine);
+        String intervalText = w.type == KNIFE
+            ? "不适用"
+            : w.interval + " ms";
+        String reloadText = w.type == KNIFE
+            ? "不适用"
+            : w.reloadTime + " ms";
+
+        String stats =
+            "武器类型：" + w.typeName() +
+            "\n品质：" + QUALITY[w.grade] +
+            "\n评级：" + GRADES[w.grade] +
+            "\n伤害：" + w.damage +
+            "\n弹匣容量：" + magazineText +
+            "\n射击间隔：" + intervalText +
+            "\n换弹时间：" + reloadText +
+            "\n射程参数：" + (int) w.range;
+
+        TextView statsView = createLabel(
+            stats,
+            13,
+            Color.WHITE
+        );
+        statsView.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
+        statsView.setPadding(8, 4, 4, 4);
+
+        side.addView(
+            statsView,
+            new LinearLayout.LayoutParams(-1, 0, 1f)
+        );
+
+        TextView gestureHint = createLabel(
+            "单指拖动：旋转模型\n双指捏合：缩放模型",
+            11,
+            0xFF9FC9E8
+        );
+        side.addView(
+            gestureHint,
+            new LinearLayout.LayoutParams(-1, 38)
+        );
+
+        Button inspect = createButton(
+            "360° 检视",
+            () -> {
+                if (weapon3DView != null) {
+                    weapon3DView.playInspectAnimation();
+                }
+            }
+        );
+        side.addView(
+            inspect,
+            new LinearLayout.LayoutParams(-1, 44)
+        );
+        addSpace(side, 4);
+
+        Button fire = createButton(
+            "开火展示",
+            () -> {
+                if (weapon3DView != null) {
+                    weapon3DView.fireOnce();
+                }
+            }
+        );
+        side.addView(
+            fire,
+            new LinearLayout.LayoutParams(-1, 44)
+        );
+        addSpace(side, 4);
+
+        Button reset = createButton(
+            "重置视角",
+            () -> {
+                if (weapon3DView != null) {
+                    weapon3DView.resetRotation();
+                }
+            }
+        );
+        side.addView(
+            reset,
+            new LinearLayout.LayoutParams(-1, 44)
+        );
+        addSpace(side, 4);
+
+        if (w.unlocked()) {
+            Button equip = createButton(
                 "装备到背包",
-                (d, which) -> {
-
-                    equipWeapon(index);
-
-                    Toast.makeText(
-                        this,
-                        "已装备：" + w.name,
-                        Toast.LENGTH_SHORT
-                    ).show();
-
-                    showWeapons();
+                () -> {
+                    if (equipWeapon(index)) {
+                        closeWeapon3DPreview();
+                        Toast.makeText(
+                            this,
+                            "已装备：" + w.name,
+                            Toast.LENGTH_SHORT
+                        ).show();
+                        showWeapons();
+                    }
                 }
             );
-
+            side.addView(
+                equip,
+                new LinearLayout.LayoutParams(-1, 48)
+            );
         } else {
-
-            dialog.setMessage(
-                "达到" +
-                RANKS[w.grade] +
-                "段位后解锁。"
+            TextView locked = createLabel(
+                "尚未解锁\n达到" + RANKS[w.grade] + "段位后解锁",
+                12,
+                RED
+            );
+            side.addView(
+                locked,
+                new LinearLayout.LayoutParams(-1, 48)
             );
         }
 
-        dialog.setNegativeButton(
-            "关闭",
-            null
-        );
-
-        dialog.show();
+        setContentView(root);
+        immersive();
     }
 
     // ==============================
@@ -3009,6 +3162,8 @@ public class MainActivity extends Activity {
     // ==============================
 
     void showBackpack() {
+
+        closeWeapon3DPreview();
 
         validateLoadout();
 
@@ -3248,6 +3403,8 @@ public class MainActivity extends Activity {
 
     void showArmors() {
 
+        closeWeapon3DPreview();
+
         LinearLayout root =
             createPage();
 
@@ -3484,6 +3641,8 @@ public class MainActivity extends Activity {
     // ==============================
 
     void startGame(int mode) {
+
+        closeWeapon3DPreview();
 
         if(game != null) {
 

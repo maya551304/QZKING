@@ -20,13 +20,13 @@ import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
 /**
- * QZKING V5.1 Tactical Weapon System
- * 保留现有玩法、AI、HUD、触控与 MainActivity 接口；
- * 强化第一人称程序化枪械模型、材质高光、持枪/开镜/冲刺/换弹/后坐力动画。
+ * QZKING V5.2 Tactical FPS Core
+ * 保留 V5.1 MainActivity 接口、段位/计分/弹药/HUD/触控；
+ * 增加工业园区 3D 场景细节、战术掩体 AI、寻路绕障、命中反馈和镜头后坐力。
  */
 public class GameView extends FrameLayout {
 
-    static final String VERSION = "V5.1";
+    static final String VERSION = "V5.2";
 
     final MainActivity host;
     final int mode;
@@ -74,6 +74,11 @@ public class GameView extends FrameLayout {
     float muzzleFlash = 0f;
     float damageFlash = 0f;
     float walkTime = 0f;
+    float viewRecoil = 0f;
+    float hitMarkerTime = 0f;
+    boolean hitMarkerKill = false;
+    String killFeedMessage = "";
+    long killFeedUntil = 0L;
 
     // V5.0 第一人称武器动画状态（0..1）
     float aimBlend = 0f;
@@ -92,10 +97,16 @@ public class GameView extends FrameLayout {
     class Wall {
         float x, z, w, d, h;
         int color;
+        // 0 = building, 1 = wooden/metal crate, 2 = low concrete barricade.
+        int kind;
 
         Wall(float x, float z, float w, float d, float h, int color) {
+            this(x, z, w, d, h, color, 0);
+        }
+
+        Wall(float x, float z, float w, float d, float h, int color, int kind) {
             this.x = x; this.z = z; this.w = w;
-            this.d = d; this.h = h; this.color = color;
+            this.d = d; this.h = h; this.color = color; this.kind = kind;
         }
     }
 
@@ -109,12 +120,24 @@ public class GameView extends FrameLayout {
         boolean dead;
         int role;
         long respawnAt;
+        // Lightweight tactical AI state machine.
+        int aiState = 0; // 0 patrol, 1 engage, 2 move to cover, 3 hold cover.
+        float thinkTimer = 0f;
+        float memoryTimer = 0f;
+        float lastKnownX, lastKnownZ;
+        float patrolX, patrolZ;
+        float coverX, coverZ;
+        float coverTimer = 0f;
+        float strafeSign = 1f;
+        float hitFlash = 0f;
+        boolean hasCover = false;
 
         Bot(boolean enemy, int role) {
             this.enemy = enemy;
             this.role = role;
             speed = 2.1f + random.nextFloat();
             phase = random.nextFloat() * 6.28f;
+            strafeSign = random.nextBoolean() ? 1f : -1f;
             resetBot(this);
         }
     }
@@ -188,6 +211,7 @@ public class GameView extends FrameLayout {
 
     void initMap() {
         walls.clear();
+        // Main industrial buildings. The original spawn lanes remain open.
         walls.add(new Wall(15, 15, 12, 10, 7, 0xFF77838C));
         walls.add(new Wall(55, 15, 12, 10, 7, 0xFF9A8A76));
         walls.add(new Wall(15, 45, 11, 10, 5, 0xFF75898B));
@@ -195,10 +219,24 @@ public class GameView extends FrameLayout {
         walls.add(new Wall(35, 33, 10, 8, 4, 0xFF556A7A));
         walls.add(new Wall(7, 31, 5, 12, 3, 0xFF956446));
         walls.add(new Wall(68, 31, 5, 12, 3, 0xFF426F91));
-        walls.add(new Wall(25, 58, 7, 3, 2, 0xFF777777));
-        walls.add(new Wall(48, 58, 7, 3, 2, 0xFF777777));
-        walls.add(new Wall(27, 8, 7, 3, 2, 0xFF777777));
-        walls.add(new Wall(46, 8, 7, 3, 2, 0xFF777777));
+
+        // Low cover: these objects are rendered as crates/barriers and also block movement.
+        walls.add(new Wall(29, 25, 4, 3, 1.55f, 0xFF8B6544, 1));
+        walls.add(new Wall(47, 25, 4, 3, 1.55f, 0xFF806044, 1));
+        walls.add(new Wall(29, 48, 4, 3, 1.55f, 0xFF8B6544, 1));
+        walls.add(new Wall(47, 48, 4, 3, 1.55f, 0xFF806044, 1));
+        walls.add(new Wall(36, 19, 8, 1.5f, 1.15f, 0xFF777D80, 2));
+        walls.add(new Wall(36, 59, 8, 1.5f, 1.15f, 0xFF777D80, 2));
+        walls.add(new Wall(9, 39, 2, 3, 1.45f, 0xFF8A694B, 1));
+        walls.add(new Wall(69, 39, 2, 3, 1.45f, 0xFF8A694B, 1));
+        walls.add(new Wall(24, 37, 2.5f, 2.5f, 1.25f, 0xFF6C747A, 1));
+        walls.add(new Wall(53, 37, 2.5f, 2.5f, 1.25f, 0xFF6C747A, 1));
+
+        // Small low blocks near the outer lanes add alternate routes without sealing spawns.
+        walls.add(new Wall(25, 8, 7, 3, 2, 0xFF777777, 2));
+        walls.add(new Wall(46, 8, 7, 3, 2, 0xFF777777, 2));
+        walls.add(new Wall(25, 68, 7, 2.5f, 1.3f, 0xFF777777, 2));
+        walls.add(new Wall(48, 68, 7, 2.5f, 1.3f, 0xFF777777, 2));
     }
 
     void resetMatch() {
@@ -240,6 +278,8 @@ public class GameView extends FrameLayout {
         firing = sprinting = aiming = false;
         moveX = moveY = 0f;
         aimBlend = sprintBlend = weaponKick = switchAnim = knifeSwing = idleTime = 0f;
+        viewRecoil = hitMarkerTime = 0f;
+        hitMarkerKill = false;
         shells.clear();
 
         for (int i = 0; i < 4; i++) {
@@ -273,8 +313,21 @@ public class GameView extends FrameLayout {
         }
         b.hp = 100f;
         b.dead = false;
-        b.attackTimer = 1f + random.nextFloat();
+        b.attackTimer = 0.7f + random.nextFloat() * 0.9f;
         b.angle = b.enemy ? 0f : 180f;
+        b.aiState = 0;
+        b.thinkTimer = 0.2f + random.nextFloat() * 0.5f;
+        b.memoryTimer = 0f;
+        b.lastKnownX = b.x;
+        b.lastKnownZ = b.z;
+        b.patrolX = 12f + random.nextFloat() * 56f;
+        b.patrolZ = b.enemy ? 18f + random.nextFloat() * 25f
+                : 38f + random.nextFloat() * 28f;
+        b.coverTimer = 0f;
+        b.hasCover = false;
+        b.strafeSign = random.nextBoolean() ? 1f : -1f;
+        b.hitFlash = 0f;
+        b.phase = random.nextFloat() * 6.28f;
     }
 
     boolean blocked(float x, float z, float radius) {
@@ -401,6 +454,8 @@ public class GameView extends FrameLayout {
         if (!knife) ammo[s]--;
 
         recoil = knife ? 0.1f : 0.15f;
+        viewRecoil = Math.min(6.5f, viewRecoil + (knife ? 0.25f
+                : (w.type == MainActivity.SNIPER ? 2.5f : 0.95f)));
         weaponKick = knife ? 0.38f : (w.type == MainActivity.SNIPER ? 1.0f : 0.78f);
         muzzleFlash = knife ? 0f : (w.type == MainActivity.SNIPER ? 0.12f : 0.085f);
         if (knife) {
@@ -458,6 +513,9 @@ public class GameView extends FrameLayout {
         }
 
         if (target != null) {
+            hitMarkerTime = 0.22f;
+            hitMarkerKill = target.hp <= w.damage;
+            target.hitFlash = 0.18f;
             target.hp -= w.damage;
             if (target.hp <= 0f) killBot(target, true);
         }
@@ -472,98 +530,242 @@ public class GameView extends FrameLayout {
                 continue;
             }
 
-            Bot target = null;
+            b.phase += dt;
+            b.attackTimer -= dt;
+            b.thinkTimer -= dt;
+            b.memoryTimer = Math.max(0f, b.memoryTimer - dt);
+            b.hitFlash = Math.max(0f, b.hitFlash - dt);
+            b.coverTimer = Math.max(0f, b.coverTimer - dt);
+
+            Bot targetBot = null;
             boolean targetPlayer = false;
             float tx = 0f, tz = 0f;
             float nearest = 9999f;
 
+            // Red AI can detect the player; both teams also acquire the nearest opponent.
             if (b.enemy && !playerDead) {
-                nearest = distance(b.x, b.z, playerX, playerZ);
-                tx = playerX;
-                tz = playerZ;
-                targetPlayer = true;
+                float d = distance(b.x, b.z, playerX, playerZ);
+                if (d < 58f) {
+                    nearest = d;
+                    tx = playerX;
+                    tz = playerZ;
+                    targetPlayer = true;
+                }
             }
 
             for (Bot other : bots) {
                 if (other == b || other.dead || other.enemy == b.enemy) continue;
                 float d = distance(b.x, b.z, other.x, other.z);
-                if (d < nearest) {
+                if (d < nearest && d < 58f) {
                     nearest = d;
-                    target = other;
+                    targetBot = other;
                     targetPlayer = false;
                     tx = other.x;
                     tz = other.z;
                 }
             }
 
-            if (nearest >= 9999f) continue;
+            boolean hasTarget = nearest < 9999f;
+            boolean targetVisible = hasTarget && visible(b.x, b.z, tx, tz);
 
-            float dx = tx - b.x, dz = tz - b.z;
+            if (hasTarget && targetVisible) {
+                b.lastKnownX = tx;
+                b.lastKnownZ = tz;
+                b.memoryTimer = 4.2f;
+            } else if (b.memoryTimer > 0f) {
+                tx = b.lastKnownX;
+                tz = b.lastKnownZ;
+                hasTarget = true;
+                targetVisible = false;
+                nearest = distance(b.x, b.z, tx, tz);
+            } else {
+                hasTarget = false;
+            }
+
+            if (!hasTarget) {
+                b.aiState = 0;
+                if (distance(b.x, b.z, b.patrolX, b.patrolZ) < 1.8f
+                        || b.thinkTimer <= 0f) {
+                    b.patrolX = 8f + random.nextFloat() * 64f;
+                    b.patrolZ = b.enemy ? 14f + random.nextFloat() * 34f
+                            : 34f + random.nextFloat() * 40f;
+                    b.thinkTimer = 1.2f + random.nextFloat() * 1.8f;
+                }
+                moveBotToward(b, b.patrolX, b.patrolZ, b.speed * 0.72f, dt);
+                continue;
+            }
+
+            float dx = tx - b.x;
+            float dz = tz - b.z;
             float d = Math.max(0.01f, nearest);
-            dx /= d;
-            dz /= d;
-            b.angle = (float) Math.toDegrees(Math.atan2(dx, dz));
+            float nx = dx / d;
+            float nz = dz / d;
+            b.angle = (float) Math.toDegrees(Math.atan2(nx, nz));
 
-            boolean canSee = visible(b.x, b.z, tx, tz);
             boolean melee = mode == MainActivity.MODE_KNIFE || b.role == 4;
-            float desired = melee ? 1.5f : (b.role == 1 ? 20f : 10f);
-            float mx = 0f, mz = 0f;
+            float desired = melee ? 1.7f : (b.role == 1 ? 27f
+                    : (b.role == 2 ? 16f : (b.role == 3 ? 11f : 9f)));
 
-            if (nearest > desired || !canSee) {
-                mx = dx;
-                mz = dz;
-            } else if (!melee) {
-                b.phase += dt;
-                mx = dz * (float) Math.sin(b.phase) * 0.45f;
-                mz = -dx * (float) Math.sin(b.phase) * 0.45f;
-            }
-
-            for (Bot other : bots) {
-                if (other == b || other.dead) continue;
-                float gap = distance(b.x, b.z, other.x, other.z);
-                if (gap < 1.5f && gap > 0.01f) {
-                    mx += (b.x - other.x) / gap * 0.8f;
-                    mz += (b.z - other.z) / gap * 0.8f;
+            // Low-health bots seek a real occluded point behind a map obstacle.
+            if (!melee && b.hp < 34f && b.coverTimer <= 0f && b.aiState != 2
+                    && b.aiState != 3 && targetVisible) {
+                if (chooseBotCover(b, tx, tz)) {
+                    b.aiState = 2;
+                    b.coverTimer = 4.5f;
                 }
             }
 
-            float speed = b.speed * (b.role == 4 ? 1.3f : 1f);
-            float nx = b.x + mx * speed * dt;
-            float nz = b.z + mz * speed * dt;
-
-            if (!blocked(nx, b.z, 0.6f)) b.x = nx;
-            if (!blocked(b.x, nz, 0.6f)) b.z = nz;
-
-            if (blocked(nx, nz, 0.6f)) {
-                float sx = b.x + dz * speed * dt;
-                float sz = b.z - dx * speed * dt;
-                if (!blocked(sx, sz, 0.6f)) {
-                    b.x = sx;
-                    b.z = sz;
+            if ((b.aiState == 2 || b.aiState == 3) && b.hasCover) {
+                float coverDistance = distance(b.x, b.z, b.coverX, b.coverZ);
+                if (coverDistance > 1.15f) {
+                    b.aiState = 2;
+                    moveBotToward(b, b.coverX, b.coverZ, b.speed * 1.05f, dt);
+                    continue;
                 }
-            }
-
-            b.attackTimer -= dt;
-            float attackRange = melee ? 2.2f : (b.role == 1 ? 45f : 28f);
-
-            if (b.attackTimer <= 0f && nearest < attackRange && canSee) {
-                b.attackTimer = 0.9f + random.nextFloat();
-                float accuracy = 0.48f + host.selectedTier * 0.12f;
-
-                if (!melee) {
-                    effects.add(new Effect(b.x, 1.4f, b.z, tx, 1.3f, tz, b.enemy));
-                }
-
-                if (random.nextFloat() < accuracy || melee) {
-                    float damage = melee ? 18f : 7f + host.selectedTier * 3f;
-                    if (targetPlayer) {
-                        damagePlayer(damage);
-                    } else if (target != null && !target.dead) {
-                        target.hp -= damage;
-                        if (target.hp <= 0f) killBot(target, false);
+                b.aiState = 3;
+                // Hold cover briefly, then re-enter the fight or select another position.
+                if (b.coverTimer <= 0f || (targetVisible && nearest < desired * 0.72f)) {
+                    b.aiState = 1;
+                    b.hasCover = false;
+                } else {
+                    if (targetVisible && nearest < (b.role == 1 ? 54f : 34f)) {
+                        fireBot(b, targetBot, targetPlayer, tx, tz, nearest, melee);
                     }
+                    continue;
                 }
             }
+
+            b.aiState = 1;
+            if (!targetVisible || nearest > desired * 1.18f) {
+                moveBotToward(b, tx, tz, b.speed * (b.role == 3 ? 1.12f : 1f), dt);
+            } else if (nearest < desired * 0.62f && !melee) {
+                moveBotVector(b, -nx, -nz, b.speed * 0.82f, dt);
+            } else if (!melee) {
+                // Controlled lateral movement prevents every bot from stacking in one line.
+                float sideX = nz * b.strafeSign;
+                float sideZ = -nx * b.strafeSign;
+                float strafe = b.role == 1 ? 0.32f : 0.58f;
+                moveBotVector(b, sideX, sideZ,
+                        b.speed * 0.68f * strafe, dt);
+                if (random.nextFloat() < dt * 0.10f) b.strafeSign *= -1f;
+            }
+
+            float attackRange = melee ? 2.3f : (b.role == 1 ? 56f : 36f);
+            if (targetVisible && nearest < attackRange) {
+                fireBot(b, targetBot, targetPlayer, tx, tz, nearest, melee);
+            }
+        }
+    }
+
+    void fireBot(Bot b, Bot targetBot, boolean targetPlayer,
+                 float tx, float tz, float distanceToTarget, boolean melee) {
+        if (b.attackTimer > 0f) return;
+        b.attackTimer = melee ? 0.85f : (b.role == 1 ? 1.35f : 0.95f)
+                + random.nextFloat() * 0.45f;
+
+        if (!melee) {
+            effects.add(new Effect(b.x, 1.35f, b.z, tx, 1.25f, tz, b.enemy));
+        }
+
+        float tier = clamp(host.selectedTier, 0f, 4f);
+        float distancePenalty = clamp(distanceToTarget / 90f, 0f, 0.30f);
+        float accuracy = clamp(0.42f + tier * 0.075f
+                + (b.role == 1 ? 0.10f : 0f) - distancePenalty, 0.22f, 0.88f);
+        if (melee || random.nextFloat() < accuracy) {
+            float damage = melee ? 17f : (b.role == 1 ? 10f : 7f) + tier * 1.8f;
+            if (targetPlayer) {
+                damagePlayer(damage);
+            } else if (targetBot != null && !targetBot.dead) {
+                targetBot.hp -= damage;
+                targetBot.hitFlash = 0.16f;
+                if (targetBot.hp <= 0f) killBot(targetBot, false);
+            }
+        }
+    }
+
+    boolean chooseBotCover(Bot b, float threatX, float threatZ) {
+        float bestScore = Float.MAX_VALUE;
+        float bestX = b.x, bestZ = b.z;
+        boolean found = false;
+
+        for (Wall wall : walls) {
+            float cx = wall.x + wall.w * 0.5f;
+            float cz = wall.z + wall.d * 0.5f;
+            float pad = Math.max(wall.w, wall.d) * 0.5f + 1.0f;
+            float[][] candidates = new float[][]{
+                    {wall.x - 0.9f, cz}, {wall.x + wall.w + 0.9f, cz},
+                    {cx, wall.z - 0.9f}, {cx, wall.z + wall.d + 0.9f}
+            };
+            for (float[] point : candidates) {
+                float px = point[0], pz = point[1];
+                if (blocked(px, pz, 0.72f)) continue;
+                if (visible(threatX, threatZ, px, pz)) continue;
+                float travel = distance(b.x, b.z, px, pz);
+                if (travel > 22f) continue;
+                float threatDistance = distance(threatX, threatZ, px, pz);
+                float score = travel + threatDistance * 0.035f + pad * 0.01f;
+                if (score < bestScore) {
+                    bestScore = score;
+                    bestX = px;
+                    bestZ = pz;
+                    found = true;
+                }
+            }
+        }
+        if (found) {
+            b.coverX = bestX;
+            b.coverZ = bestZ;
+            b.hasCover = true;
+        }
+        return found;
+    }
+
+    void moveBotToward(Bot b, float tx, float tz, float speed, float dt) {
+        float dx = tx - b.x;
+        float dz = tz - b.z;
+        float len = Math.max(0.001f, (float) Math.hypot(dx, dz));
+        b.angle = (float) Math.toDegrees(Math.atan2(dx, dz));
+        moveBotVector(b, dx / len, dz / len, speed, dt);
+    }
+
+    void moveBotVector(Bot b, float dx, float dz, float speed, float dt) {
+        float separationX = 0f, separationZ = 0f;
+        for (Bot other : bots) {
+            if (other == b || other.dead) continue;
+            float gap = distance(b.x, b.z, other.x, other.z);
+            if (gap > 0.01f && gap < 1.45f) {
+                separationX += (b.x - other.x) / gap * 0.72f;
+                separationZ += (b.z - other.z) / gap * 0.72f;
+            }
+        }
+        dx += separationX;
+        dz += separationZ;
+        float len = Math.max(0.001f, (float) Math.hypot(dx, dz));
+        dx /= len;
+        dz /= len;
+        // Try direct movement, then progressively wider steering angles around obstacles.
+        float[] angles = {0f, 0.70f, -0.70f, 1.35f, -1.35f, 2.35f, -2.35f};
+        float bestX = b.x, bestZ = b.z;
+        float bestScore = Float.MAX_VALUE;
+        for (float angle : angles) {
+            float c = (float) Math.cos(angle);
+            float sn = (float) Math.sin(angle);
+            float vx = dx * c - dz * sn;
+            float vz = dx * sn + dz * c;
+            float nx = b.x + vx * speed * dt;
+            float nz = b.z + vz * speed * dt;
+            if (blocked(nx, b.z, 0.58f) || blocked(nx, nz, 0.58f)) continue;
+            float score = Math.abs(angle) * 0.55f;
+            if (angle != 0f) score += 0.08f;
+            if (score < bestScore) {
+                bestScore = score;
+                bestX = nx;
+                bestZ = nz;
+            }
+        }
+        if (bestScore < Float.MAX_VALUE) {
+            b.x = bestX;
+            b.z = bestZ;
         }
     }
 
@@ -571,6 +773,11 @@ public class GameView extends FrameLayout {
         if (b.dead) return;
         b.dead = true;
         b.respawnAt = SystemClock.uptimeMillis() + 2500L;
+        hitMarkerTime = byPlayer ? 0.28f : hitMarkerTime;
+        hitMarkerKill = byPlayer;
+        killFeedMessage = byPlayer ? "YOU ELIMINATED ENEMY"
+                : (b.enemy ? "BLUE TEAM ELIMINATED ENEMY" : "RED TEAM ELIMINATED ALLY");
+        killFeedUntil = SystemClock.uptimeMillis() + 2200L;
 
         if (b.enemy) {
             blueScore++;
@@ -599,6 +806,8 @@ public class GameView extends FrameLayout {
         damageFlash = 0.3f;
 
         if (playerHP <= 0) {
+            killFeedMessage = "YOU WERE ELIMINATED";
+            killFeedUntil = SystemClock.uptimeMillis() + 2200L;
             deaths++;
             redScore++;
             playerDead = true;
@@ -703,6 +912,8 @@ public class GameView extends FrameLayout {
         }
 
         recoil = Math.max(0f, recoil - dt * 1.6f);
+        viewRecoil = Math.max(0f, viewRecoil - dt * 9.0f);
+        hitMarkerTime = Math.max(0f, hitMarkerTime - dt);
         muzzleFlash = Math.max(0f, muzzleFlash - dt);
         damageFlash = Math.max(0f, damageFlash - dt);
 
@@ -771,6 +982,8 @@ public class GameView extends FrameLayout {
                 " float spec=pow(max(dot(n,h),0.0),36.0);\n" +
                 " float light=0.34+0.66*diff;\n" +
                 " vec3 rgb=uColor.rgb*light+vec3(spec*0.20)+uColor.rgb*uEmissive;\n" +
+                " float fog=clamp((length(uCamera-vWorldPos)-34.0)/92.0,0.0,0.62);\n" +
+                " rgb=mix(rgb,vec3(0.46,0.66,0.82),fog);\n" +
                 " gl_FragColor=vec4(rgb,uColor.a);\n" +
                 "}\n";
 
@@ -804,11 +1017,11 @@ public class GameView extends FrameLayout {
 
             try {
                 p01Model = WeaponObjModel.load(host, "weapons/pistol/p01.obj");
-                android.util.Log.i("QZKING", "V5.1 P-01 OBJ loaded: "
+                android.util.Log.i("QZKING", "V5.2 P-01 OBJ loaded: "
                         + p01Model.parts.size() + " material/object parts");
             } catch (Exception e) {
                 p01Model = null;
-                android.util.Log.e("QZKING", "P-01 OBJ load failed; using V5.0 fallback", e);
+                android.util.Log.e("QZKING", "P-01 OBJ load failed; using procedural fallback", e);
             }
         }
 
@@ -833,7 +1046,7 @@ public class GameView extends FrameLayout {
 
                 float rad = (float) Math.toRadians(yaw);
                 float eyeY = playerY + 1.65f;
-                float lookY = (float) Math.tan(Math.toRadians(pitch));
+                float lookY = (float) Math.tan(Math.toRadians(pitch + viewRecoil));
 
                 Matrix.setLookAtM(view, 0,
                         playerX, eyeY, playerZ,
@@ -997,38 +1210,144 @@ public class GameView extends FrameLayout {
         }
 
         void drawWorld() {
-            box(40, -0.2f, 40, 80, 0.4f, 80, 0xFF68756A);
-            box(40, 0.015f, 40, 14, 0.03f, 78, 0xFF555C62);
-            box(40, 0.025f, 40, 78, 0.03f, 10, 0xFF555C62);
+            // Asphalt base, central road, concrete sidewalks and lane markings.
+            box(40, -0.2f, 40, 80, 0.4f, 80, 0xFF59615F);
+            box(40, 0.012f, 40, 9.5f, 0.025f, 80, 0xFF30383F);
+            box(40, 0.014f, 40, 80, 0.025f, 8.5f, 0xFF343B40);
+            box(40, 0.028f, 40, 1.0f, 0.018f, 80, 0xFFB9B28C);
+            box(40, 0.030f, 40, 80, 0.018f, 0.85f, 0xFFB9B28C);
 
-            for (int i = 4; i < 78; i += 6) {
-                box(40, 0.05f, i, 0.15f, 0.02f, 2.4f, 0xFFDDD9B8);
+            // Concrete pads and subtle ground seams give the arena readable scale.
+            for (int i = 8; i < 80; i += 8) {
+                box(i, 0.025f, 40, 0.035f, 0.012f, 78, 0xFF68716E);
+                box(40, 0.026f, i, 78, 0.012f, 0.035f, 0xFF68716E);
+            }
+            for (int z = 5; z < 78; z += 8) {
+                box(40, 0.045f, z, 0.16f, 0.018f, 3.0f, 0xFFD8D0A9);
+            }
+            for (int x = 6; x < 78; x += 8) {
+                box(x, 0.046f, 40, 3.0f, 0.018f, 0.14f, 0xFFD8D0A9);
             }
 
-            box(40, 1.5f, 0, 80, 3, 0.5f, 0xFF888888);
-            box(40, 1.5f, 80, 80, 3, 0.5f, 0xFF888888);
-            box(0, 1.5f, 40, 0.5f, 3, 80, 0xFF888888);
-            box(80, 1.5f, 40, 0.5f, 3, 80, 0xFF888888);
+            // Perimeter walls and corner pillars.
+            box(40, 1.65f, 0, 80, 3.3f, 0.55f, 0xFF747E83);
+            box(40, 1.65f, 80, 80, 3.3f, 0.55f, 0xFF747E83);
+            box(0, 1.65f, 40, 0.55f, 3.3f, 80, 0xFF747E83);
+            box(80, 1.65f, 40, 0.55f, 3.3f, 80, 0xFF747E83);
+            for (int i = 5; i < 80; i += 10) {
+                box(i, 2.0f, 0.0f, 0.42f, 4.0f, 0.72f, 0xFF59646B);
+                box(i, 2.0f, 80.0f, 0.42f, 4.0f, 0.72f, 0xFF59646B);
+                box(0.0f, 2.0f, i, 0.72f, 4.0f, 0.42f, 0xFF59646B);
+                box(80.0f, 2.0f, i, 0.72f, 4.0f, 0.42f, 0xFF59646B);
+            }
 
-            for (Wall w : walls) {
-                float cx = w.x + w.w / 2f;
-                float cz = w.z + w.d / 2f;
-                box(cx, w.h / 2f, cz, w.w, w.h, w.d, w.color);
-                box(cx, w.h + 0.1f, cz,
-                        w.w + 0.25f, 0.2f, w.d + 0.25f, 0xFF404A52);
+            for (Wall wall : walls) {
+                if (wall.kind == 1) drawCrate(wall);
+                else if (wall.kind == 2) drawBarricade(wall);
+                else drawBuilding(wall);
+            }
 
-                if (w.h >= 5f) {
-                    for (float x = w.x + 1.5f; x < w.x + w.w - 1f; x += 3f) {
-                        box(x, w.h - 1.5f, w.z - 0.03f,
-                                1.4f, 1.3f, 0.08f, 0xFF304D63);
-                        box(x, w.h - 1.5f, w.z + w.d + 0.03f,
-                                1.4f, 1.3f, 0.08f, 0xFF304D63);
-                    }
+            drawStreetLights();
+            drawSpawnZones();
+        }
+
+        void drawBuilding(Wall wall) {
+            float cx = wall.x + wall.w * 0.5f;
+            float cz = wall.z + wall.d * 0.5f;
+            box(cx, wall.h * 0.5f, cz, wall.w, wall.h, wall.d, wall.color);
+            box(cx, wall.h + 0.10f, cz, wall.w + 0.38f, 0.20f,
+                    wall.d + 0.38f, 0xFF39454D);
+            box(cx, wall.h + 0.23f, cz, wall.w + 0.18f, 0.07f,
+                    wall.d + 0.18f, 0xFF9AA2A5);
+
+            // Front and rear industrial windows with dark frames and blue-grey glass.
+            float windowY = Math.min(wall.h - 1.15f, Math.max(1.75f, wall.h * 0.62f));
+            if (wall.h >= 3.0f && wall.w >= 5.0f) {
+                int count = Math.max(1, (int) (wall.w / 3.2f));
+                for (int i = 0; i < count; i++) {
+                    float wx = wall.x + 1.6f + i * ((wall.w - 3.2f) / Math.max(1, count - 1));
+                    box(wx, windowY, wall.z - 0.045f, 1.05f, 0.78f, 0.07f, 0xFF26333C);
+                    box(wx, windowY, wall.z - 0.09f, 0.88f, 0.60f, 0.035f, 0xFF527B8A);
+                    box(wx, windowY, wall.z + wall.d + 0.045f, 1.05f, 0.78f, 0.07f, 0xFF26333C);
+                    box(wx, windowY, wall.z + wall.d + 0.09f, 0.88f, 0.60f, 0.035f, 0xFF527B8A);
+                }
+                // Main loading door on the front face.
+                box(cx, 1.12f, wall.z - 0.07f, 1.45f, 2.18f, 0.10f, 0xFF303A43);
+                box(cx, 1.12f, wall.z - 0.135f, 1.22f, 1.92f, 0.035f, 0xFF68777D);
+                box(cx + 0.48f, 1.10f, wall.z - 0.17f, 0.045f, 0.12f, 0.025f, 0xFFD6B46B);
+            }
+
+            // Corner columns, roof ventilation units and service pipes.
+            box(wall.x + 0.18f, wall.h * 0.5f, cz, 0.22f, wall.h, wall.d + 0.08f, 0xFF59656B);
+            box(wall.x + wall.w - 0.18f, wall.h * 0.5f, cz,
+                    0.22f, wall.h, wall.d + 0.08f, 0xFF59656B);
+            if (wall.h >= 5.0f) {
+                box(cx - wall.w * 0.22f, wall.h + 0.62f, cz,
+                        1.7f, 0.78f, 1.25f, 0xFF46535A);
+                box(cx - wall.w * 0.22f, wall.h + 1.04f, cz,
+                        1.85f, 0.08f, 1.38f, 0xFF9AA1A4);
+                box(cx + wall.w * 0.20f, wall.h + 0.34f, cz,
+                        0.22f, 0.50f, 0.22f, 0xFF353F45);
+            }
+        }
+
+        void drawCrate(Wall wall) {
+            float cx = wall.x + wall.w * 0.5f;
+            float cz = wall.z + wall.d * 0.5f;
+            Matrix.setIdentityM(parent, 0);
+            Matrix.translateM(parent, 0, cx, 0f, cz);
+            int edge = 0xFF4B392B;
+            boxLocal(parent, 0, wall.h * 0.5f, 0, wall.w, wall.h, wall.d, wall.color);
+            for (int sx = -1; sx <= 1; sx += 2) {
+                for (int sz = -1; sz <= 1; sz += 2) {
+                    boxLocal(parent, sx * (wall.w * 0.46f), wall.h * 0.5f,
+                            sz * (wall.d * 0.46f), 0.12f, wall.h + 0.08f, 0.12f, edge);
                 }
             }
+            for (float y = 0.22f; y < wall.h; y += 0.42f) {
+                boxLocal(parent, 0, y, -wall.d * 0.51f,
+                        wall.w * 0.88f, 0.055f, 0.045f, 0xFFB28A5B);
+            }
+            boxLocalRot(parent, 0, wall.h * 0.5f, -wall.d * 0.535f,
+                    wall.w * 0.80f, 0.065f, 0.05f, edge, 0, 0, 24f);
+            boxLocalRot(parent, 0, wall.h * 0.5f, -wall.d * 0.54f,
+                    wall.w * 0.80f, 0.065f, 0.05f, edge, 0, 0, -24f);
+            boxLocal(parent, 0, wall.h + 0.035f, 0,
+                    wall.w + 0.08f, 0.07f, wall.d + 0.08f, 0xFFB18B60);
+        }
 
-            box(40, 0.04f, 72, 12, 0.04f, 6, 0xFF386E9B);
-            box(40, 0.04f, 8, 12, 0.04f, 6, 0xFF9B4848);
+        void drawBarricade(Wall wall) {
+            float cx = wall.x + wall.w * 0.5f;
+            float cz = wall.z + wall.d * 0.5f;
+            box(cx, wall.h * 0.5f, cz, wall.w, wall.h, wall.d, wall.color);
+            box(cx, wall.h + 0.06f, cz, wall.w + 0.12f, 0.12f,
+                    wall.d + 0.12f, 0xFF4A5358);
+            int strips = Math.max(2, (int) (wall.w / 1.4f));
+            for (int i = 0; i < strips; i++) {
+                float x = wall.x + 0.35f + i * ((wall.w - 0.7f) / Math.max(1, strips - 1));
+                box(x, wall.h * 0.52f, wall.z - 0.025f,
+                        0.24f, wall.h * 0.70f, 0.045f,
+                        (i % 2 == 0) ? 0xFFD9B45D : 0xFF343C41);
+            }
+        }
+
+        void drawStreetLights() {
+            float[][] points = {{6, 22}, {74, 22}, {6, 57}, {74, 57}};
+            for (float[] point : points) {
+                Matrix.setIdentityM(parent, 0);
+                Matrix.translateM(parent, 0, point[0], 0f, point[1]);
+                boxLocal(parent, 0, 2.6f, 0, 0.16f, 5.2f, 0.16f, 0xFF343D43);
+                boxLocal(parent, 0.55f, 5.05f, 0, 1.25f, 0.12f, 0.16f, 0xFF343D43);
+                boxLocalGlow(parent, 1.12f, 4.98f, 0,
+                        0.42f, 0.16f, 0.34f, 0xFFFFE5A0, 0.24f);
+            }
+        }
+
+        void drawSpawnZones() {
+            box(40, 0.052f, 6.0f, 15f, 0.025f, 0.12f, 0xFFB75B5B);
+            box(40, 0.052f, 74.0f, 15f, 0.025f, 0.12f, 0xFF4A9BCB);
+            box(40, 0.06f, 8.0f, 12f, 0.03f, 5f, 0x449B4848);
+            box(40, 0.06f, 72.0f, 12f, 0.03f, 5f, 0x44386E9B);
         }
 
         void drawBot(Bot b) {
@@ -1037,29 +1356,36 @@ public class GameView extends FrameLayout {
             Matrix.rotateM(parent, 0, b.angle, 0, 1, 0);
 
             int uniform = b.enemy ? 0xFFAA4545 : 0xFF326BA6;
+            if (b.hitFlash > 0f) uniform = blendColor(uniform, 0xFFFFE1D6,
+                    clamp(b.hitFlash / 0.18f, 0f, 1f) * 0.72f);
             float step = (float) Math.sin(b.phase * 5f) * 0.08f;
+            float crouch = (b.aiState == 2 || b.aiState == 3) ? 0.78f : 1f;
 
             boxLocal(parent, -0.19f, 0.42f, step, 0.27f, 0.84f, 0.3f, 0xFF30373D);
             boxLocal(parent, 0.19f, 0.42f, -step, 0.27f, 0.84f, 0.3f, 0xFF30373D);
             boxLocal(parent, -0.19f, 0.1f, 0.08f, 0.3f, 0.2f, 0.45f, 0xFF161C22);
             boxLocal(parent, 0.19f, 0.1f, 0.08f, 0.3f, 0.2f, 0.45f, 0xFF161C22);
-            boxLocal(parent, 0, 1.15f, 0, 0.7f, 0.72f, 0.4f, uniform);
-            boxLocal(parent, 0, 1.17f, 0.24f, 0.52f, 0.53f, 0.12f, 0xFF4B5357);
-            boxLocal(parent, -0.46f, 1.17f, 0.13f, 0.23f, 0.5f, 0.25f, uniform);
-            boxLocal(parent, 0.46f, 1.17f, 0.13f, 0.23f, 0.5f, 0.25f, uniform);
-            boxLocal(parent, 0, 1.72f, 0, 0.4f, 0.42f, 0.38f, 0xFFC9A58A);
-            boxLocal(parent, 0, 1.91f, 0, 0.46f, 0.22f, 0.45f, 0xFF323D46);
-            boxLocal(parent, 0, 1.77f, 0.21f, 0.38f, 0.11f, 0.06f, 0xFF17232C);
+            boxLocal(parent, 0, 1.15f * crouch, 0, 0.7f, 0.72f * crouch, 0.4f, uniform);
+            boxLocal(parent, 0, 1.17f * crouch, 0.24f, 0.52f, 0.53f * crouch, 0.12f, 0xFF4B5357);
+            boxLocal(parent, -0.46f, 1.17f * crouch, 0.13f, 0.23f, 0.5f * crouch, 0.25f, uniform);
+            boxLocal(parent, 0.46f, 1.17f * crouch, 0.13f, 0.23f, 0.5f * crouch, 0.25f, uniform);
+            boxLocal(parent, 0, 1.72f * crouch, 0, 0.4f, 0.42f, 0.38f, 0xFFC9A58A);
+            boxLocal(parent, 0, 1.91f * crouch, 0, 0.46f, 0.22f, 0.45f, 0xFF323D46);
+            boxLocal(parent, 0, 1.77f * crouch, 0.21f, 0.38f, 0.11f, 0.06f, 0xFF17232C);
 
             // AI 手持武器
             boxLocal(parent, 0.28f, 1.23f, 0.48f, 0.16f, 0.18f, 0.72f, 0xFF252C34);
             boxLocal(parent, 0.28f, 1.23f, 0.93f, 0.08f, 0.08f, 0.28f, 0xFF11171D);
 
             // 头顶血条
-            boxLocal(parent, 0, 2.22f, 0, 0.85f, 0.08f, 0.08f, 0xFF333333);
+            float barY = 2.22f * crouch;
+            boxLocal(parent, 0, barY, 0, 0.85f, 0.08f, 0.08f, 0xFF333333);
             float hp = clamp(b.hp / 100f, 0f, 1f);
-            boxLocal(parent, -0.425f + 0.425f * hp, 2.22f, 0,
+            boxLocal(parent, -0.425f + 0.425f * hp, barY, 0,
                     0.85f * hp, 0.09f, 0.09f, 0xFF49E67B);
+            boxLocalGlow(parent, 0, barY + 0.16f, 0,
+                    0.18f, 0.045f, 0.045f,
+                    b.enemy ? 0xFFFF6666 : 0xFF59C9FF, 0.12f);
         }
 
         void drawEffects() {
@@ -1771,6 +2097,7 @@ public class GameView extends FrameLayout {
                 drawMinimap(c);
                 drawControls(c);
                 drawCrosshair(c);
+                drawKillFeed(c);
 
                 if (damageFlash > 0f) {
                     p.setColor(Color.argb((int) (damageFlash * 130f), 255, 0, 0));
@@ -1792,6 +2119,8 @@ public class GameView extends FrameLayout {
             text(c, "护甲 " + playerArmor, 16, 49, 14, 0xFF58CFFF);
             panel(c, 16, 57, 120, 6, 0xFF333333);
             panel(c, 16, 57, 120 * playerHP / 100f, 6, 0xFF56F58C);
+            panel(c, 16, 67, 120, 3, 0xFF333C48);
+            panel(c, 16, 67, 120 * clamp(playerArmor / 100f, 0f, 1f), 3, 0xFF58CFFF);
 
             panel(c, w / 2f - 110, 6, 220, 49, 0xCC101827);
             text(c, "BLUE " + blueScore, w / 2f - 98, 25, 17, 0xFF59C9FF);
@@ -1802,6 +2131,7 @@ public class GameView extends FrameLayout {
             if (elimination()) timer = "回合 " + round + "  " + blueRounds + ":" + redRounds;
             text(c, timer, w / 2f - 35, 44, 13, Color.WHITE);
             text(c, "击杀 " + kills + "  死亡 " + deaths, 12, 91, 13, Color.WHITE);
+            text(c, "QZKING " + VERSION, 12, 107, 9, 0xFFB9C7D1);
 
             panel(c, w / 2f - 105, h - 52, 210, 45, 0xCC101827);
             String ammunition;
@@ -1812,17 +2142,43 @@ public class GameView extends FrameLayout {
             text(c, ammunition, w / 2f - 32, h - 33, 18, Color.WHITE);
             text(c, weapons[currentSlot].name, w / 2f - 75, h - 15, 13,
                     MainActivity.COLORS[weapons[currentSlot].grade]);
+            if (currentSlot != 3 && reloadUntil[currentSlot] != 0L) {
+                float progress = 1f - clamp((reloadUntil[currentSlot] - SystemClock.uptimeMillis())
+                        / (float) Math.max(1, weapons[currentSlot].reloadTime), 0f, 1f);
+                panel(c, w / 2f - 95, h - 7, 190, 3, 0xFF333A42);
+                panel(c, w / 2f - 95, h - 7, 190 * progress, 3, 0xFF56D6FF);
+            }
+        }
+
+        void drawKillFeed(Canvas c) {
+            if (killFeedUntil > SystemClock.uptimeMillis() && !killFeedMessage.isEmpty()) {
+                float alpha = clamp((killFeedUntil - SystemClock.uptimeMillis()) / 500f, 0f, 1f);
+                int color = Color.argb((int) (230 * alpha), 255, 230, 180);
+                panel(c, w / 2f - 96, 61, 192, 25, 0x99101827);
+                text(c, killFeedMessage, w / 2f - 86, 78, 10, color);
+            }
         }
 
         void drawMinimap(Canvas c) {
-            float size = 100f;
+            float size = 104f;
             float x = w - size - 12f;
             float y = 48f;
             float scale = size / MAP_SIZE;
 
+            panel(c, x - 2f, y - 2f, size + 4f, size + 4f, 0xEE0B1420);
             panel(c, x, y, size, size, 0xBB101827);
-            p.setColor(0xFF71818D);
+            p.setColor(0x334E6270);
+            p.setStrokeWidth(0.7f);
+            for (int i = 1; i < 4; i++) {
+                float gx = x + size * i / 4f;
+                float gy = y + size * i / 4f;
+                c.drawLine(gx, y, gx, y + size, p);
+                c.drawLine(x, gy, x + size, gy, p);
+            }
+
             for (Wall wall : walls) {
+                p.setColor(wall.kind == 0 ? 0xFF71818D
+                        : (wall.kind == 1 ? 0xFF9B7954 : 0xFF8D999E));
                 c.drawRect(x + wall.x * scale, y + wall.z * scale,
                         x + (wall.x + wall.w) * scale,
                         y + (wall.z + wall.d) * scale, p);
@@ -1831,11 +2187,24 @@ public class GameView extends FrameLayout {
             for (Bot b : bots) {
                 if (b.dead) continue;
                 p.setColor(b.enemy ? 0xFFFF5555 : 0xFF4CBFFF);
-                c.drawCircle(x + b.x * scale, y + b.z * scale, 2.5f, p);
+                c.drawCircle(x + b.x * scale, y + b.z * scale, 2.7f, p);
             }
 
+            float px = x + playerX * scale;
+            float py = y + playerZ * scale;
+            float rad = (float) Math.toRadians(yaw);
             p.setColor(0xFF52FF91);
-            c.drawCircle(x + playerX * scale, y + playerZ * scale, 3.5f, p);
+            c.drawCircle(px, py, 3.8f, p);
+            p.setColor(0xFFB8FFD0);
+            p.setStrokeWidth(1.8f);
+            c.drawLine(px, py, px + (float) Math.sin(rad) * 9f,
+                    py + (float) Math.cos(rad) * 9f, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.1f);
+            p.setColor(0x8858B9E8);
+            c.drawRect(x, y, x + size, y + size, p);
+            p.setStyle(Paint.Style.FILL);
+            text(c, "N", x + size * 0.5f - 3f, y + 9f, 8, 0xFFCBD7E0);
         }
 
         void drawControls(Canvas c) {
@@ -1881,13 +2250,27 @@ public class GameView extends FrameLayout {
                 c.drawLine(cx, cy - r, cx, cy + r, p);
                 p.setStyle(Paint.Style.FILL);
             } else {
+                float movement = clamp(Math.abs(moveX) + Math.abs(moveY), 0f, 1f);
+                float gap = 4f + movement * 5f + sprintBlend * 6f + recoil * 7f;
                 p.setColor(Color.WHITE);
                 p.setStrokeWidth(1.8f);
-                c.drawLine(cx - 12, cy, cx - 4, cy, p);
-                c.drawLine(cx + 4, cy, cx + 12, cy, p);
-                c.drawLine(cx, cy - 12, cx, cy - 4, p);
-                c.drawLine(cx, cy + 4, cx, cy + 12, p);
-                c.drawCircle(cx, cy, 1.5f, p);
+                c.drawLine(cx - gap - 7f, cy, cx - gap, cy, p);
+                c.drawLine(cx + gap, cy, cx + gap + 7f, cy, p);
+                c.drawLine(cx, cy - gap - 7f, cx, cy - gap, p);
+                c.drawLine(cx, cy + gap, cx, cy + gap + 7f, p);
+                c.drawCircle(cx, cy, 1.4f, p);
+            }
+
+            if (hitMarkerTime > 0f) {
+                float alpha = clamp(hitMarkerTime / 0.22f, 0f, 1f);
+                p.setColor(Color.argb((int) (255 * alpha),
+                        hitMarkerKill ? 255 : 255, hitMarkerKill ? 190 : 255, 255));
+                p.setStrokeWidth(2.3f);
+                float r = hitMarkerKill ? 12f : 8f;
+                c.drawLine(cx - r, cy - r, cx - 3f, cy - 3f, p);
+                c.drawLine(cx + r, cy - r, cx + 3f, cy - 3f, p);
+                c.drawLine(cx - r, cy + r, cx - 3f, cy + 3f, p);
+                c.drawLine(cx + r, cy + r, cx + 3f, cy + 3f, p);
             }
         }
 

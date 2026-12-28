@@ -15,7 +15,12 @@ public class Weapon3DView extends GLSurfaceView implements GLSurfaceView.Rendere
     private volatile String name;
     private volatile int type, grade, style;
     private volatile float rx = 8f, ry = -18f;
-    private float lastX, lastY;
+    private volatile float zoom = 1f, fitScale = 1f, surfaceAspect = 1f;
+    private volatile float recoil = 0f;
+    private volatile boolean muzzleFlash = false;
+    private volatile long inspectStartNs = 0L, fireStartNs = 0L;
+    private volatile float inspectStartRx = 0f, inspectStartRy = 0f;
+    private float lastX, lastY, lastDistance;
     private int program, ap, an, umvp, umodel, ucolor;
     private final float[] proj = new float[16], view = new float[16],
             vp = new float[16], rot = new float[16], local = new float[16],
@@ -25,7 +30,7 @@ public class Weapon3DView extends GLSurfaceView implements GLSurfaceView.Rendere
     public Weapon3DView(Context c, String n, int t, int g, int s) {
         super(c);
         name = n == null ? "QZKING" : n;
-        type = t; grade = clamp(g, 0, 6); style = s;
+        type = clamp(t, 0, 3); grade = clamp(g, 0, 6); style = s;
         setEGLContextClientVersion(2);
         setPreserveEGLContextOnPause(true);
         setRenderer(this);
@@ -36,25 +41,109 @@ public class Weapon3DView extends GLSurfaceView implements GLSurfaceView.Rendere
 
     public void setWeapon(String n, int t, int g, int s) {
         name = n == null ? "QZKING" : n;
-        type = t; grade = clamp(g, 0, 6); style = s;
+        type = clamp(t, 0, 3);
+        grade = clamp(g, 0, 6);
+        style = s;
+        inspectStartNs = 0L;
+        fireStartNs = 0L;
+        recoil = 0f;
+        muzzleFlash = false;
+        zoom = 1f;
+        fitScale = computeFitScale(surfaceAspect);
         requestRender();
     }
 
     public void resetRotation() {
-        rx = 8f; ry = -18f; requestRender();
+        rx = 8f;
+        ry = -18f;
+        zoom = 1f;
+        recoil = 0f;
+        muzzleFlash = false;
+        inspectStartNs = 0L;
+        fireStartNs = 0L;
+        requestRender();
+    }
+
+    /** 播放武器360度检视动画。 */
+    public void playInspectAnimation() {
+        inspectStartRx = rx;
+        inspectStartRy = ry;
+        inspectStartNs = System.nanoTime();
+        requestRender();
+    }
+
+    /** 播放展示用后坐和枪口闪光，不生成游戏子弹。 */
+    public void fireOnce() {
+        if (type == 3) return;
+        fireStartNs = System.nanoTime();
+        requestRender();
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            lastX = e.getX(); lastY = e.getY(); return true;
+        int action = e.getActionMasked();
+
+        if (action == MotionEvent.ACTION_DOWN) {
+            lastX = e.getX();
+            lastY = e.getY();
+            lastDistance = 0f;
+            return true;
         }
-        if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
-            ry += (e.getX() - lastX) * .55f;
-            rx = Math.max(-65f, Math.min(65f, rx + (e.getY() - lastY) * .4f));
-            lastX = e.getX(); lastY = e.getY(); requestRender(); return true;
+
+        if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            lastDistance = spacing(e);
+            return true;
         }
-        if (e.getActionMasked() == MotionEvent.ACTION_UP) { performClick(); return true; }
+
+        if (action == MotionEvent.ACTION_MOVE) {
+            if (e.getPointerCount() >= 2) {
+                float distance = spacing(e);
+                if (lastDistance > 0f && distance > 0f) {
+                    zoom *= distance / lastDistance;
+                    zoom = Math.max(0.65f, Math.min(1.60f, zoom));
+                }
+                lastDistance = distance;
+            } else {
+                ry += (e.getX() - lastX) * 0.55f;
+                rx = Math.max(-65f, Math.min(65f,
+                        rx + (e.getY() - lastY) * 0.40f));
+                lastX = e.getX();
+                lastY = e.getY();
+            }
+            requestRender();
+            return true;
+        }
+
+        if (action == MotionEvent.ACTION_POINTER_UP) {
+            int lifted = e.getActionIndex();
+            if (e.getPointerCount() > 1) {
+                int remaining = lifted == 0 ? 1 : 0;
+                if (remaining < e.getPointerCount()) {
+                    lastX = e.getX(remaining);
+                    lastY = e.getY(remaining);
+                }
+            }
+            lastDistance = 0f;
+            return true;
+        }
+
+        if (action == MotionEvent.ACTION_UP) {
+            lastDistance = 0f;
+            performClick();
+            return true;
+        }
+
+        if (action == MotionEvent.ACTION_CANCEL) {
+            lastDistance = 0f;
+            return true;
+        }
         return true;
+    }
+
+    private float spacing(MotionEvent e) {
+        if (e.getPointerCount() < 2) return 0f;
+        float dx = e.getX(0) - e.getX(1);
+        float dy = e.getY(0) - e.getY(1);
+        return (float) Math.sqrt(dx * dx + dy * dy);
     }
 
     @Override public boolean performClick() { super.performClick(); return true; }
@@ -76,29 +165,92 @@ public class Weapon3DView extends GLSurfaceView implements GLSurfaceView.Rendere
     }
 
     @Override public void onSurfaceChanged(GL10 gl, int w, int h) {
-        w = Math.max(1, w); h = Math.max(1, h);
+        w = Math.max(1, w);
+        h = Math.max(1, h);
         GLES20.glViewport(0, 0, w, h);
-        Matrix.perspectiveM(proj, 0, 38f, (float) w / h, .1f, 100f);
+        surfaceAspect = (float) w / (float) h;
+        Matrix.perspectiveM(proj, 0, 42f, surfaceAspect, .1f, 100f);
         Matrix.multiplyMM(vp, 0, proj, 0, view, 0);
+        fitScale = computeFitScale(surfaceAspect);
+    }
+
+    /** 根据屏幕宽度和武器类别计算适配比例，避免竖屏裁切。 */
+    private float computeFitScale(float aspect) {
+        float safeAspect = Math.max(0.25f, aspect);
+        float halfFovTan = (float) Math.tan(Math.toRadians(21.0));
+        float visibleWidth = 2f * 5.2f * halfFovTan * safeAspect * 0.82f;
+        String n = name == null ? "" : name.toUpperCase(Locale.ROOT);
+        float modelWidth;
+        if (isShotgunName(n)) modelWidth = 3.1f;
+        else if (type == 0) modelWidth = 4.3f;
+        else if (type == 2) modelWidth = 1.7f;
+        else if (type == 3) modelWidth = 2.5f;
+        else modelWidth = 3.9f;
+        return Math.max(0.22f, Math.min(1f, visibleWidth / modelWidth));
     }
 
     @Override public void onDrawFrame(GL10 gl) {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
-        if (program == 0 || cube == null) return;
+        if (program == 0 || cube == null || cylinder == null) return;
+
+        updateAnimations(System.nanoTime());
         GLES20.glUseProgram(program);
         Matrix.setIdentityM(rot, 0);
         Matrix.rotateM(rot, 0, ry, 0, 1, 0);
         Matrix.rotateM(rot, 0, rx, 1, 0, 0);
+        Matrix.translateM(rot, 0, 0.20f + recoil, 0f, 0f);
+        float scale = fitScale * zoom;
+        Matrix.scaleM(rot, 0, scale, scale, scale);
+
         drawWeapon();
+        if (muzzleFlash) drawMuzzleFlash();
+        if (inspectStartNs != 0L || fireStartNs != 0L) requestRender();
+    }
+
+    private void updateAnimations(long now) {
+        long start = inspectStartNs;
+        if (start != 0L) {
+            float t = (now - start) / 1_350_000_000f;
+            if (t >= 1f) {
+                ry = inspectStartRy + 360f;
+                rx = inspectStartRx;
+                inspectStartNs = 0L;
+            } else {
+                float eased = t * t * (3f - 2f * t);
+                ry = inspectStartRy + 360f * eased;
+                rx = inspectStartRx + (float) Math.sin(Math.PI * t) * 16f;
+            }
+        }
+
+        start = fireStartNs;
+        if (start != 0L) {
+            float t = (now - start) / 230_000_000f;
+            if (t >= 1f) {
+                recoil = 0f;
+                muzzleFlash = false;
+                fireStartNs = 0L;
+            } else {
+                recoil = 0.12f * (float) Math.sin(Math.PI * t);
+                muzzleFlash = t < 0.18f;
+            }
+        }
     }
 
     private void drawWeapon() {
         String n = name == null ? "" : name.toUpperCase(Locale.ROOT);
-        if (n.contains("气锤") || n.contains("SHOTGUN")) { shotgun(); return; }
+        if (isShotgunName(n)) {
+            shotgun();
+            return;
+        }
         if (type == 0) sniper();
         else if (type == 2) pistol();
         else if (type == 3) knife();
         else rifle();
+    }
+
+    private boolean isShotgunName(String n) {
+        return n.contains("气锤") || n.contains("SHOTGUN")
+                || n.contains("霰弹") || n.contains("散弹");
     }
 
     private void rifle() {
@@ -125,6 +277,14 @@ public class Weapon3DView extends GLSurfaceView implements GLSurfaceView.Rendere
             box(-.54f,.39f,0,.10f,.18f,.12f,d,0);
             box(.36f,.39f,0,.10f,.16f,.12f,d,0);
         }
+        // Additional top rail and side receiver details.
+        box(-.05f,.365f,0,.96f,.035f,.13f,d,0);
+        for(int i=0;i<9;i++) {
+            box(-.43f+i*.105f,.39f,0,.035f,.035f,.15f,a,0);
+        }
+        box(.12f,.16f,.185f,.30f,.055f,.025f,d,0);
+        box(-.45f,.16f,.185f,.22f,.045f,.025f,0xFF10151D,0);
+        box(.36f,-.30f,.125f,.12f,.20f,.025f,0xFF10151D,0);
         box(.05f,.05f,.208f,.18f,.035f,.018f,a,0);
     }
 
@@ -144,6 +304,12 @@ public class Weapon3DView extends GLSurfaceView implements GLSurfaceView.Rendere
         box(.36f,-.20f,0,.17f,.34f,.20f,b,10);
         box(-.92f,-.27f,.13f,.055f,.56f,.055f,d,-18);
         box(-.92f,-.27f,-.13f,.055f,.56f,.055f,d,-18);
+
+        // Scope adjustment turret and bolt detail.
+        box(-.05f,.58f,0,.18f,.13f,.18f,d,0);
+        box(-.05f,.655f,0,.11f,.025f,.12f,a,0);
+        barrel(.42f,.29f,.18f,.14f,.025f,d);
+        box(.42f,.37f,.18f,.07f,.14f,.07f,a,0);
     }
 
     private void pistol() {
@@ -158,6 +324,11 @@ public class Weapon3DView extends GLSurfaceView implements GLSurfaceView.Rendere
         box(-.38f,.29f,0,.08f,.10f,.08f,d,0);
         box(.35f,.29f,0,.08f,.10f,.08f,d,0);
         box(-.02f,.105f,.17f,.30f,.035f,.018f,a,0);
+
+        // Trigger guard, trigger and slide side detail.
+        box(.06f,-.12f,0,.34f,.045f,.20f,d,0);
+        box(.10f,-.17f,0,.08f,.11f,.07f,a,0);
+        box(-.12f,.17f,.17f,.35f,.035f,.025f,d,0);
     }
 
     private void knife() {
@@ -174,12 +345,27 @@ public class Weapon3DView extends GLSurfaceView implements GLSurfaceView.Rendere
         int b=base(),d=0xFF171D26,a=accent();
         box(.83f,0,0,.60f,.23f,.30f,d,0);
         box(.10f,.08f,0,.75f,.34f,.40f,b,0);
-        barrel(-.78f,.13f,0,1.05f,.075f,d);
-        barrel(-1.34f,.13f,0,.16f,.095f,a);
+        // Twin barrel layout.
+        for(float z : new float[]{-.075f,.075f}) {
+            barrel(-.78f,.13f,z,1.05f,.055f,d);
+            barrel(-1.34f,.13f,z,.16f,.07f,a);
+        }
         box(.18f,-.23f,0,.24f,.42f,.23f,d,12);
         box(-.48f,-.13f,0,.22f,.22f,.25f,blend(b,d,.25f),0);
         box(-.02f,.30f,0,.60f,.06f,.17f,d,0);
         box(-.02f,.36f,0,.38f,.035f,.12f,a,0);
+    }
+
+    private void drawMuzzleFlash() {
+        if(type==3) return;
+        String n=name==null?"":name.toUpperCase(Locale.ROOT);
+        float x;
+        if(isShotgunName(n)) x=-1.45f;
+        else if(type==2) x=-.86f;
+        else if(type==0) x=-2.15f;
+        else x=-1.92f;
+        box(x-.06f,.12f,0,.22f,.14f,.14f,0xFFFF8A22,0);
+        box(x-.20f,.12f,0,.16f,.07f,.07f,0xFFFFF3A0,0);
     }
 
     private void box(float x,float y,float z,float sx,float sy,float sz,int color,float rz) {

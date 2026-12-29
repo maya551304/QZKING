@@ -18,8 +18,8 @@ import java.util.Map;
 
 /**
  * Lightweight OBJ/MTL loader for QZKING's OpenGL ES 2.0 renderer.
- * Supports v, vn, f (including negative indices), o/g, usemtl and MTL Ka/Kd/Ks/Ns/d/Tr.
- * Faces are triangulated on load and converted to interleaved position/normal data.
+ * Supports v, vt, vn, f (including negative indices), o/g, usemtl and MTL Ka/Kd/Ks/Ns/d/Tr.
+ * Faces are triangulated on load and converted to interleaved position/normal data and an independent UV/tangent buffer.
  */
 public final class WeaponObjModel {
     private WeaponObjModel() {}
@@ -28,15 +28,17 @@ public final class WeaponObjModel {
         public final String objectName;
         public final String materialName;
         public final FloatBuffer vertices;
+        public final FloatBuffer surface; // UV (2) + tangent (4), separate from legacy layout
         public final int vertexCount;
         public final int color;
         public final Material material;
 
         Part(String objectName, String materialName, FloatBuffer vertices,
-             int vertexCount, Material material) {
+             int vertexCount, Material material, FloatBuffer surface) {
             this.objectName = objectName;
             this.materialName = materialName;
             this.vertices = vertices;
+            this.surface = surface;
             this.vertexCount = vertexCount;
             this.material = material;
             this.color = material.color;
@@ -83,10 +85,13 @@ public final class WeaponObjModel {
         String objectName = "Default";
         String materialName = "default";
         final ArrayList<Float> data = new ArrayList<>();
+        final ArrayList<Float> uvTangent = new ArrayList<>();
 
-        void add(float[] p, float[] n) {
+        void add(float[] p, float[] n, float[] uv, float[] tangent) {
             data.add(p[0]); data.add(p[1]); data.add(p[2]);
             data.add(n[0]); data.add(n[1]); data.add(n[2]);
+            uvTangent.add(uv[0]); uvTangent.add(uv[1]);
+            for (float t : tangent) uvTangent.add(t);
         }
 
         Part finish(Map<String, Material> materials) {
@@ -98,7 +103,11 @@ public final class WeaponObjModel {
             fb.position(0);
             Material material = materials.get(materialName);
             if (material == null) material = Material.fallback(materialName);
-            return new Part(objectName, materialName, fb, data.size() / 6, material);
+            FloatBuffer surface = ByteBuffer.allocateDirect(uvTangent.size() * 4)
+                    .order(ByteOrder.nativeOrder()).asFloatBuffer();
+            for (Float value : uvTangent) surface.put(value);
+            surface.position(0);
+            return new Part(objectName, materialName, fb, data.size() / 6, material, surface);
         }
     }
 
@@ -115,6 +124,7 @@ public final class WeaponObjModel {
         Map<String, Material> materials = new LinkedHashMap<>();
         ArrayList<float[]> positions = new ArrayList<>();
         ArrayList<float[]> normals = new ArrayList<>();
+        ArrayList<float[]> texcoords = new ArrayList<>();
         ArrayList<Part> parts = new ArrayList<>();
         Builder current = new Builder();
         String currentObject = "Default";
@@ -136,6 +146,10 @@ public final class WeaponObjModel {
                     case "v":
                         if (t.length >= 4) positions.add(new float[]{
                                 parseFloat(t[1]), parseFloat(t[2]), parseFloat(t[3])});
+                        break;
+                    case "vt":
+                        if (t.length >= 3) texcoords.add(new float[]{
+                                parseFloat(t[1]), parseFloat(t[2])});
                         break;
                     case "vn":
                         if (t.length >= 4) normals.add(normalize(new float[]{
@@ -166,16 +180,16 @@ public final class WeaponObjModel {
                         if (t.length >= 4) {
                             FaceIndex[] face = new FaceIndex[t.length - 1];
                             for (int i = 1; i < t.length; i++) {
-                                face[i - 1] = parseFaceIndex(t[i], positions.size(), normals.size());
+                                face[i - 1] = parseFaceIndex(t[i], positions.size(), texcoords.size(), normals.size());
                             }
                             for (int i = 1; i < face.length - 1; i++) {
-                                addTriangle(current, positions, normals,
+                                addTriangle(current, positions, normals, texcoords,
                                         face[0], face[i], face[i + 1]);
                             }
                         }
                         break;
                     default:
-                        // vt, s, l and other optional OBJ records are not needed by this renderer.
+                        // Other optional records are not needed by this renderer.
                         break;
                 }
             }
@@ -257,17 +271,20 @@ public final class WeaponObjModel {
     private static final class FaceIndex {
         final int position;
         final int normal;
-        FaceIndex(int position, int normal) {
-            this.position = position; this.normal = normal;
+        final int uv;
+        FaceIndex(int position, int normal, int uv) {
+            this.position = position; this.normal = normal; this.uv = uv;
         }
     }
 
-    private static FaceIndex parseFaceIndex(String token, int positionCount, int normalCount) {
+    private static FaceIndex parseFaceIndex(String token, int positionCount, int uvCount, int normalCount) {
         String[] fields = token.split("/", -1);
         int p = parseIndex(fields[0], positionCount);
         int n = -1;
         if (fields.length >= 3 && !fields[2].isEmpty()) n = parseIndex(fields[2], normalCount);
-        return new FaceIndex(p, n);
+        int uv = -1;
+        if (fields.length >= 2 && !fields[1].isEmpty()) uv = parseIndex(fields[1], uvCount);
+        return new FaceIndex(p, n, uv);
     }
 
     private static int parseIndex(String value, int count) {
@@ -280,15 +297,53 @@ public final class WeaponObjModel {
     }
 
     private static void addTriangle(Builder out, List<float[]> positions,
-                                    List<float[]> normals,
+                                    List<float[]> normals, List<float[]> texcoords,
                                     FaceIndex ia, FaceIndex ib, FaceIndex ic) {
         float[] a = positions.get(ia.position);
         float[] b = positions.get(ib.position);
         float[] c = positions.get(ic.position);
         float[] faceNormal = faceNormal(a, b, c);
-        out.add(a, ia.normal >= 0 ? normals.get(ia.normal) : faceNormal);
-        out.add(b, ib.normal >= 0 ? normals.get(ib.normal) : faceNormal);
-        out.add(c, ic.normal >= 0 ? normals.get(ic.normal) : faceNormal);
+        float[] ua = ia.uv >= 0 ? texcoords.get(ia.uv) : projectUV(a, faceNormal);
+        float[] ub = ib.uv >= 0 ? texcoords.get(ib.uv) : projectUV(b, faceNormal);
+        float[] uc = ic.uv >= 0 ? texcoords.get(ic.uv) : projectUV(c, faceNormal);
+        float[] tangent = tangent(a,b,c,ua,ub,uc,faceNormal);
+        out.add(a, ia.normal >= 0 ? normals.get(ia.normal) : faceNormal, ua, tangent);
+        out.add(b, ib.normal >= 0 ? normals.get(ib.normal) : faceNormal, ub, tangent);
+        out.add(c, ic.normal >= 0 ? normals.get(ic.normal) : faceNormal, uc, tangent);
+    }
+
+    private static float[] projectUV(float[] p, float[] n) {
+        float x=Math.abs(n[0]),y=Math.abs(n[1]),z=Math.abs(n[2]);
+        if (x >= y && x >= z) return new float[]{p[2]*2.15f,p[1]*2.15f};
+        if (y >= z) return new float[]{p[0]*2.15f,p[2]*2.15f};
+        return new float[]{p[0]*2.15f,p[1]*2.15f};
+    }
+
+    private static float dot(float[] a,float[] b) {
+        return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+    }
+
+    private static float[] cross(float[] a,float[] b) {
+        return new float[]{a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]};
+    }
+
+    private static float[] tangent(float[] a,float[] b,float[] c,float[] ua,float[] ub,float[] uc,float[] n) {
+        float du1=ub[0]-ua[0],dv1=ub[1]-ua[1],du2=uc[0]-ua[0],dv2=uc[1]-ua[1];
+        float det=du1*dv2-du2*dv1;
+        float[] t,bt;
+        if (Math.abs(det)<0.00000001f) {
+            t=normalize(cross(Math.abs(n[1])<.9f ? new float[]{0,1,0} : new float[]{1,0,0},n));
+            return new float[]{t[0],t[1],t[2],1f};
+        }
+        float inv=1f/det;
+        t=new float[3];bt=new float[3];
+        for(int i=0;i<3;i++) {
+            t[i]=((b[i]-a[i])*dv2-(c[i]-a[i])*dv1)*inv;
+            bt[i]=((c[i]-a[i])*du1-(b[i]-a[i])*du2)*inv;
+        }
+        t=normalize(t);
+        float sign=dot(cross(n,t),bt)<0 ? -1f : 1f;
+        return new float[]{t[0],t[1],t[2],sign};
     }
 
     private static float[] faceNormal(float[] a, float[] b, float[] c) {

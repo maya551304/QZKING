@@ -267,9 +267,9 @@ public class Weapon3DView extends GLSurfaceView implements GLSurfaceView.Rendere
         m4a1LoadAttempted = true;
         try {
             m4a1Model = WeaponObjModel.load(getContext(), "weapons/rifle/m4a1.obj");
-            objRenderer = ObjMaterialRenderer.tryCreate();
-            android.util.Log.i("QZKING", "V5.4 Weapon preview: "
-                    + (objRenderer != null ? "OBJ+MAT " : "OBJ BASIC ")
+            objRenderer = ObjMaterialRenderer.tryCreate(getContext());
+            android.util.Log.i("QZKING", "V5.5 Weapon preview: "
+                    + (objRenderer != null ? "OBJ+TEX " : "OBJ BASIC ")
                     + m4a1Model.triangleCount() + " tris");
         } catch (Exception e) {
             m4a1Model = null;

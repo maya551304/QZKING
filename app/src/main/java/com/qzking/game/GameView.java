@@ -26,7 +26,7 @@ import javax.microedition.khronos.opengles.GL10;
  */
 public class GameView extends FrameLayout {
 
-    static final String VERSION = "V5.4";
+    static final String VERSION = "V5.5";
     String rifleRenderStatus = "";
 
     final MainActivity host;
@@ -1032,12 +1032,12 @@ public class GameView extends FrameLayout {
                 android.util.Log.e("QZKING", "P-01 OBJ load failed; using procedural fallback", e);
             }
 
-            objRenderer = ObjMaterialRenderer.tryCreate();
+            objRenderer = ObjMaterialRenderer.tryCreate(host);
             try {
                 m4a1Model = WeaponObjModel.load(host, "weapons/rifle/m4a1.obj");
-                m4a1RenderLabel = (objRenderer != null ? "OBJ+MAT " : "OBJ BASIC ")
+                m4a1RenderLabel = (objRenderer != null ? "OBJ+TEX " : "OBJ BASIC ")
                         + m4a1Model.triangleCount() + " tris";
-                android.util.Log.i("QZKING", "V5.4 M4A1: " + m4a1RenderLabel);
+                android.util.Log.i("QZKING", "V5.5 M4A1: " + m4a1RenderLabel);
             } catch (Exception e) {
                 m4a1Model = null;
                 m4a1RenderLabel = "M4 FALLBACK";
@@ -2322,7 +2322,7 @@ public class GameView extends FrameLayout {
             text(c, "QZKING " + VERSION, 12, 107, 9, 0xFFB9C7D1);
             if (!rifleRenderStatus.isEmpty() && !playerDead) {
                 text(c, rifleRenderStatus, 12, 120, 9,
-                        rifleRenderStatus.startsWith("OBJ+MAT") ? 0xFF8DE6AA : 0xFFFFCF81);
+                        rifleRenderStatus.startsWith("OBJ+TEX") ? 0xFF8DE6AA : 0xFFFFCF81);
             }
 
             panel(c, w / 2f - 105, h - 52, 210, 45, 0xCC101827);

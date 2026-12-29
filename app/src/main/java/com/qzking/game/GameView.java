@@ -26,8 +26,9 @@ import javax.microedition.khronos.opengles.GL10;
  */
 public class GameView extends FrameLayout {
 
-    static final String VERSION = "V5.5";
+    static final String VERSION = "V5.6";
     String rifleRenderStatus = "";
+    String handRenderStatus = "";
 
     final MainActivity host;
     final int mode;
@@ -88,6 +89,7 @@ public class GameView extends FrameLayout {
     float switchAnim = 0f;
     float knifeSwing = 0f;
     float idleTime = 0f;
+    float lookSwayX = 0f, lookSwayY = 0f;
 
     final MainActivity.Weapon[] weapons = new MainActivity.Weapon[4];
     final int[] ammo = new int[4];
@@ -279,6 +281,7 @@ public class GameView extends FrameLayout {
         firing = sprinting = aiming = false;
         moveX = moveY = 0f;
         aimBlend = sprintBlend = weaponKick = switchAnim = knifeSwing = idleTime = 0f;
+        lookSwayX = lookSwayY = 0f;
         viewRecoil = hitMarkerTime = 0f;
         hitMarkerKill = false;
         shells.clear();
@@ -899,6 +902,9 @@ public class GameView extends FrameLayout {
         switchAnim = Math.max(0f, switchAnim - dt * 3.2f);
         knifeSwing = Math.max(0f, knifeSwing - dt * 3.8f);
         idleTime += dt;
+        float swayDecay = (float)Math.exp(-dt * 12f);
+        lookSwayX *= swayDecay;
+        lookSwayY *= swayDecay;
 
         for (int i = shells.size() - 1; i >= 0; i--) {
             Shell sh = shells.get(i);
@@ -944,6 +950,8 @@ public class GameView extends FrameLayout {
         // GL 上下文重建时从 assets 重新加载，避免持有失效的 GPU 状态。
         WeaponObjModel.Model p01Model;
         WeaponObjModel.Model m4a1Model;
+        WeaponObjModel.Model gloveModel;
+        final ViewmodelPose handPose = new ViewmodelPose();
         ObjMaterialRenderer objRenderer;
         String m4a1RenderLabel = "";
         final float[] assetParent = new float[16];
@@ -1034,6 +1042,20 @@ public class GameView extends FrameLayout {
 
             objRenderer = ObjMaterialRenderer.tryCreate(host);
             try {
+                gloveModel = WeaponObjModel.load(host, "viewmodel/gloves.obj");
+                boolean right = false, left = false, sleeve = false;
+                for (WeaponObjModel.Part part : gloveModel.parts) {
+                    right |= "Right".equals(part.objectName);
+                    left |= "Support".equals(part.objectName);
+                    sleeve |= "Sleeve".equals(part.objectName);
+                }
+                if (!right || !left || !sleeve) throw new IllegalStateException("Incomplete glove parts");
+                android.util.Log.i("QZKING", "V5.6 gloves: " + gloveModel.triangleCount() + " tris");
+            } catch (Exception e) {
+                gloveModel = null;
+                android.util.Log.e("QZKING", "Glove mesh unavailable; use legacy hands", e);
+            }
+            try {
                 m4a1Model = WeaponObjModel.load(host, "weapons/rifle/m4a1.obj");
                 m4a1RenderLabel = (objRenderer != null ? "OBJ+TEX " : "OBJ BASIC ")
                         + m4a1Model.triangleCount() + " tris";
@@ -1083,6 +1105,7 @@ public class GameView extends FrameLayout {
                 drawEffects();
 
                 rifleRenderStatus = "";
+                handRenderStatus = "";
                 if (!playerDead) {
                     GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT);
                     setProjection(65f);
@@ -1464,51 +1487,28 @@ public class GameView extends FrameLayout {
                                 (float) Math.max(1, w.reloadTime), 0f, 1f);
             }
             float reloadSwing = (float) Math.sin(reloadProgress * Math.PI);
-            float switchProgress = 1f - switchAnim;
-            float switchDrop = (float) Math.sin(switchProgress * Math.PI) * 0.16f;
-            float moveAmount = clamp(Math.abs(moveX) + Math.abs(moveY), 0f, 1f);
-            float bobX = (float) Math.sin(walkTime * 0.5f) * 0.014f * moveAmount;
-            float bobY = Math.abs((float) Math.sin(walkTime)) * 0.024f * moveAmount
-                    + (float) Math.sin(idleTime * 1.7f) * 0.006f;
-
-            float ox = mix(0.32f, 0.015f, aimBlend) + sprintBlend * 0.10f + bobX;
-            float oy = mix(-0.38f, -0.19f, aimBlend) - sprintBlend * 0.17f
-                    + bobY - reloadSwing * 0.055f - switchDrop;
-            float oz = -0.65f + weaponKick * 0.075f - sprintBlend * 0.10f;
-
-            Matrix.setIdentityM(parent, 0);
-            Matrix.translateM(parent, 0, ox, oy, oz);
-            Matrix.rotateM(parent, 0,
-                    weaponKick * (w.type == MainActivity.SNIPER ? 8f : 5f)
-                            + reloadSwing * 8f + switchDrop * 30f + sprintBlend * 11f,
-                    1f, 0f, 0f);
-            Matrix.rotateM(parent, 0,
-                    (float) Math.sin(walkTime * 0.5f) * moveAmount * 1.8f
-                            - sprintBlend * 9f,
-                    0f, 1f, 0f);
-            Matrix.rotateM(parent, 0,
-                    (float) Math.sin(walkTime) * moveAmount * 2.2f
-                            + sprintBlend * 7f,
-                    0f, 0f, 1f);
-
+            float moveAmount = clamp((float)Math.hypot(moveX, moveY), 0f, 1f);
             int base = weaponBaseColor(w);
             int dark = 0xFF171D26;
             int accent = weaponAccentColor(w);
             String n = w.name == null ? "" : w.name.toUpperCase(Locale.ROOT);
+            boolean shotgun = n.contains("气锤") || n.contains("SHOTGUN");
+            handPose.update(w.type, weaponFamily(w), shotgun, aimBlend, sprintBlend,
+                    moveAmount, walkTime, idleTime, weaponKick, switchAnim,
+                    reloadProgress, knifeSwing, lookSwayX, lookSwayY);
+            System.arraycopy(handPose.weapon, 0, parent, 0, 16);
 
-            // 枪械使用双前臂支撑；刀具改为单手反握/正握式持刀姿势，
-            // 避免左手托枪的轮廓让刀具看起来像一支长枪。
-            if (w.type == MainActivity.KNIFE) {
-                drawKnifeForearm(parent);
-                Matrix.rotateM(parent, 0, -knifeSwing * 48f, 0f, 1f, 0f);
-                Matrix.rotateM(parent, 0, knifeSwing * 14f, 1f, 0f, 0f);
-                drawKnifeModel(parent, base, accent);
-            } else {
-                boxLocal(parent, 0.20f, -0.18f, 0.18f,
-                        0.22f, 0.22f, 0.48f, 0xFF505B4D);
-                boxLocal(parent, -0.20f, -0.16f, -0.31f,
-                        0.18f, 0.19f, 0.44f, 0xFF505B4D);
+            // New rig shares the exact weapon transform; original meshes remain as fallback.
+            if (gloveModel == null) {
+                if (w.type == MainActivity.KNIFE) drawKnifeForearm(parent);
+                else {
+                    boxLocal(parent, 0.20f, -0.18f, 0.18f,
+                            0.22f, 0.22f, 0.48f, 0xFF505B4D);
+                    boxLocal(parent, -0.20f, -0.16f, -0.31f,
+                            0.18f, 0.19f, 0.44f, 0xFF505B4D);
+                }
             }
+            if (w.type == MainActivity.KNIFE) drawKnifeModel(parent, base, accent);
 
             if (w.type == MainActivity.KNIFE) {
                 // 刀具在上方已经绘制；手掌最后绘制，形成握住刀柄的层次。
@@ -1526,16 +1526,44 @@ public class GameView extends FrameLayout {
                 drawRifleModel(parent, w, base, dark, accent, reloadProgress);
             }
 
-            if (w.type == MainActivity.KNIFE) {
-                drawKnifeHand(parent);
+            if (gloveModel != null) {
+                drawGloveRig();
             } else {
-                drawWeaponHands(parent, w, reloadProgress, reloadSwing);
+                handRenderStatus = "HANDS FALLBACK";
+                if (w.type == MainActivity.KNIFE) drawKnifeHand(parent);
+                else drawWeaponHands(parent, w, reloadProgress, reloadSwing);
             }
             if (muzzleFlash > 0f && w.type != MainActivity.KNIFE) {
                 drawMuzzleFlash(parent, muzzleFlash, w);
             }
         }
 
+
+        /** Render both articulated game-character hands and their connected sleeves. */
+        void drawGloveRig() {
+            boolean advanced = objRenderer != null;
+            handRenderStatus = advanced ? "HANDS+TEX" : "HANDS MESH";
+            if (advanced) objRenderer.begin(0f, 0f, 0f);
+            try {
+                for (WeaponObjModel.Part part : gloveModel.parts) {
+                    if ("Right".equals(part.objectName)) drawGlovePart(part, handPose.rightHand, advanced);
+                    else if ("Support".equals(part.objectName) && handPose.showLeft)
+                        drawGlovePart(part, handPose.leftHand, advanced);
+                    else if ("Sleeve".equals(part.objectName)) {
+                        drawGlovePart(part, handPose.rightSleeve, advanced);
+                        if (handPose.showLeft) drawGlovePart(part, handPose.leftSleeve, advanced);
+                    }
+                }
+            } finally {
+                if (advanced) objRenderer.end(program);
+            }
+        }
+
+        void drawGlovePart(WeaponObjModel.Part part, float[] transform, boolean advanced) {
+            if (advanced) objRenderer.draw(part, transform, vp, part.color);
+            else drawMesh(part.vertices, part.vertexCount, transform, 0f, 0f, 0f,
+                    1f, 1f, 1f, part.color);
+        }
 
         /** Draws the OBJ mesh in the same local coordinate system as the V5.0 viewmodel. */
         void drawObjWeapon(WeaponObjModel.Model weaponModel, float[] p,
@@ -1694,6 +1722,10 @@ public class GameView extends FrameLayout {
             try {
                 for (WeaponObjModel.Part part : weaponModel.parts) {
                     String object = part.objectName == null ? "" : part.objectName;
+                    // Viewmodel-only occlusion fix: shoulder stock sits outside the camera;
+                    // preserve the complete 64-part model in the inventory preview.
+                    if (object.startsWith("Stock") || "BufferTube".equals(object)
+                            || "CastleNut".equals(object) || "SlingMount".equals(object)) continue;
                     float x = 0f, y = 0f, z = 0f;
                     if ("Magazine".equalsIgnoreCase(object)
                             || "MagazineRibs".equalsIgnoreCase(object)
@@ -2325,6 +2357,11 @@ public class GameView extends FrameLayout {
                         rifleRenderStatus.startsWith("OBJ+TEX") ? 0xFF8DE6AA : 0xFFFFCF81);
             }
 
+            if (!handRenderStatus.isEmpty() && !playerDead) {
+                text(c, handRenderStatus, 12, rifleRenderStatus.isEmpty() ? 120 : 132, 9,
+                        handRenderStatus.equals("HANDS+TEX") ? 0xFF8DE6AA : 0xFFFFCF81);
+            }
+
             panel(c, w / 2f - 105, h - 52, 210, 45, 0xCC101827);
             String ammunition;
             if (currentSlot == 3) ammunition = "∞";
@@ -2542,6 +2579,8 @@ public class GameView extends FrameLayout {
                         if (pointer == joyId) joystick(px, py);
                         if (pointer == aimId) {
                             float sensitivity = aiming ? 0.15f : 0.32f;
+                            lookSwayX = clamp(lookSwayX + (px - lastAimX) * .09f, -3.5f, 3.5f);
+                            lookSwayY = clamp(lookSwayY + (py - lastAimY) * .075f, -3f, 3f);
                             yaw -= (px - lastAimX) * sensitivity;
                             pitch = clamp(pitch - (py - lastAimY) * sensitivity, -70f, 70f);
                             lastAimX = px;

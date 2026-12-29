@@ -1,0 +1,37 @@
+# Original QZKING V5.6 fictional glove and cloth materials
+newmtl cloth_glove
+Ka 0.06150 0.06750 0.06000
+Kd 0.205 0.225 0.2
+Ks 0.05 0.05 0.05
+Ns 22
+
+newmtl rubber_pad
+Ka 0.03150 0.03540 0.03390
+Kd 0.105 0.118 0.113
+Ks 0.075 0.075 0.075
+Ns 35
+
+newmtl cloth_seam
+Ka 0.09300 0.09900 0.08700
+Kd 0.31 0.33 0.29
+Ks 0.025 0.025 0.025
+Ns 18
+
+newmtl cloth_sleeve
+Ka 0.08700 0.10050 0.07350
+Kd 0.29 0.335 0.245
+Ks 0.035 0.035 0.035
+Ns 18
+
+newmtl rubber_cuff
+Ka 0.03150 0.03840 0.03330
+Kd 0.105 0.128 0.111
+Ks 0.04 0.04 0.04
+Ns 22
+
+newmtl cloth_trim
+Ka 0.07050 0.08100 0.06000
+Kd 0.235 0.27 0.2
+Ks 0.035 0.035 0.035
+Ns 20
+

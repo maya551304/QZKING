@@ -16,7 +16,7 @@ import java.nio.FloatBuffer;
 import java.util.IdentityHashMap;
 import java.util.Locale;
 
-/** V5.5 opaque game-asset pass: UV material/normal maps, mipmaps, static VBOs. */
+/** V5.6 opaque game-asset pass: UV material/normal maps, mipmaps, static VBOs. */
 final class ObjMaterialRenderer {
     private static final String VERTEX =
             "attribute vec3 aPosition;\n" +
@@ -31,7 +31,8 @@ final class ObjMaterialRenderer {
             "varying mediump vec4 vTangent;\n" +
             "void main(){\n" +
             " vPosition=(uModel*vec4(aPosition,1.0)).xyz;\n" +
-            " vNormal=(uModel*vec4(aNormal,0.0)).xyz;\n" +
+            " vec3 scale2=vec3(dot(uModel[0].xyz,uModel[0].xyz),dot(uModel[1].xyz,uModel[1].xyz),dot(uModel[2].xyz,uModel[2].xyz));\n" +
+            " vNormal=(uModel*vec4(aNormal/max(scale2,vec3(0.00001)),0.0)).xyz;\n" +
             " vTangent=vec4((uModel*vec4(aTangent.xyz,0.0)).xyz,aTangent.w);\n" +
             " vUV=aUV;\n" +
             " gl_Position=uMvp*vec4(aPosition,1.0);\n" +
@@ -80,7 +81,7 @@ final class ObjMaterialRenderer {
 
     private final int program, ap, an, auv, atan, umvp, umodel, ueye, udiffuse, uambient,
             uspecular, ushine, umet, usurface, unormal;
-    private final int[] textures = new int[6];
+    private final int[] textures = new int[8];
     private final float[] mvp = new float[16];
     private final IdentityHashMap<WeaponObjModel.Part,Integer> buffers = new IdentityHashMap<>();
     private int boundKind=-1;
@@ -89,7 +90,7 @@ final class ObjMaterialRenderer {
         try {
             return new ObjMaterialRenderer(context);
         } catch (Exception e) {
-            Log.e("QZKING", "V5.5 texture shader unavailable; use basic OBJ render", e);
+            Log.e("QZKING", "V5.6 texture shader unavailable; use basic OBJ render", e);
             return null;
         }
     }
@@ -121,7 +122,7 @@ final class ObjMaterialRenderer {
             usurface=require(GLES20.glGetUniformLocation(p,"uSurface"),"uSurface");
             unormal=require(GLES20.glGetUniformLocation(p,"uNormalMap"),"uNormalMap");
             GLES20.glGenTextures(textures.length,textures,0);
-            String[] names={"metal","polymer","rubber"};
+            String[] names={"metal","polymer","rubber","cloth"};
             for(int i=0;i<names.length;i++) {
                 uploadTexture(context,textures[2*i],names[i]+"_surface.png");
                 uploadTexture(context,textures[2*i+1],names[i]+"_normal.png");
@@ -144,7 +145,7 @@ final class ObjMaterialRenderer {
         BitmapFactory.Options options=new BitmapFactory.Options();
         options.inScaled=false;
         options.inPreferredConfig=Bitmap.Config.ARGB_8888;
-        try(InputStream in=context.getAssets().open("weapons/rifle/surfaces/"+name)) {
+        try(InputStream in=context.getAssets().open((name.startsWith("cloth_")?"viewmodel/":"weapons/rifle/surfaces/")+name)) {
             image=BitmapFactory.decodeStream(in,null,options);
         }
         if(image==null) throw new IOException("Cannot decode "+name);
@@ -188,7 +189,7 @@ final class ObjMaterialRenderer {
 
     private void bindMaterial(String material) {
         String n=material==null?"":material.toLowerCase(Locale.ROOT);
-        int kind=n.contains("rubber")?2:(n.contains("polymer")?1:0);
+        int kind=n.contains("cloth")?3:(n.contains("rubber")?2:(n.contains("polymer")?1:0));
         if(kind!=boundKind) {
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,textures[kind*2]);

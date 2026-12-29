@@ -1,3 +1,4 @@
+
 name: QZKING APK Build
 
 on:
@@ -11,12 +12,23 @@ permissions:
 
 jobs:
   build:
-    name: Build QZKING APK
     runs-on: ubuntu-22.04
 
     steps:
-      - name: Checkout
+      - name: Checkout source
         uses: actions/checkout@v4
+
+      - name: Verify source version
+        run: |
+          git log -1 --oneline
+          grep -nE 'versionCode|versionName' app/build.gradle
+          test -f app/src/main/java/com/qzking/game/ObjMaterialRenderer.java
+          CODE=$(awk '$1=="versionCode"{print $2;exit}' app/build.gradle)
+          NAME=$(awk '$1=="versionName"{gsub(/["\047]/,"",$2);print $2;exit}' app/build.gradle)
+          test "$CODE" -ge 54
+          test -n "$NAME"
+          echo "EXPECTED_CODE=$CODE" >> "$GITHUB_ENV"
+          echo "EXPECTED_NAME=$NAME" >> "$GITHUB_ENV"
 
       - name: Setup JDK 17
         uses: actions/setup-java@v4
@@ -35,61 +47,22 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      # 自动解压仓库中的 ZIP
-      - name: Extract Project ZIP
+      - name: Build APK from repository source
+        run: gradle --no-daemon clean assembleDebug
+
+      - name: Verify APK version
         run: |
-          mkdir -p _qzking_unpacked
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -f "$APK"
+          INFO=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK")
+          echo "$INFO"
+          echo "$INFO" | grep -F "versionCode='$EXPECTED_CODE'"
+          echo "$INFO" | grep -F "versionName='$EXPECTED_NAME'"
+          cp "$APK" "QZKING-$EXPECTED_NAME.apk"
 
-          find . -type f -name "*.zip" \
-            ! -path "./_qzking_unpacked/*" \
-            -print0 | while IFS= read -r -d '' file
-          do
-            echo "Extracting: $file"
-            unzip -oq "$file" -d _qzking_unpacked
-          done
-
-      # 自动搜索安卓工程
-      - name: Find Android Project
-        run: |
-          echo "Searching Android project..."
-
-          find . -type f \
-            \( -name "settings.gradle" -o -name "settings.gradle.kts" \) \
-            -not -path "./.git/*"
-
-          PROJECT_FILE=$(find . -type f \
-            \( -name "settings.gradle" -o -name "settings.gradle.kts" \) \
-            -not -path "./.git/*" | head -n 1)
-
-          if [ -z "$PROJECT_FILE" ]; then
-            echo "ERROR: Android project not found."
-            echo "Repository files:"
-            find . -maxdepth 5 -type f
-            exit 1
-          fi
-
-          PROJECT_DIR=$(dirname "$PROJECT_FILE")
-
-          echo "ANDROID_PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
-
-          echo "Found project: $PROJECT_DIR"
-
-      # 编译 APK
-      - name: Build APK
-        run: |
-          cd "$ANDROID_PROJECT_DIR"
-          gradle assembleDebug
-
-      # 重命名
-      - name: Rename APK
-        run: |
-          cp "$ANDROID_PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" QZKING.apk
-
-      # 上传 APK
-      - name: Upload APK
+      - name: Upload verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: QZKING-APK
-          path: QZKING.apk
+          name: QZKING-${{ env.EXPECTED_NAME }}-${{ github.run_number }}
+          path: QZKING-${{ env.EXPECTED_NAME }}.apk
           if-no-files-found: error
-          retention-days: 30

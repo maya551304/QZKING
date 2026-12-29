@@ -26,9 +26,10 @@ import javax.microedition.khronos.opengles.GL10;
  */
 public class GameView extends FrameLayout {
 
-    static final String VERSION = "V5.6";
+    static final String VERSION = "V5.7";
     String rifleRenderStatus = "";
     String handRenderStatus = "";
+    String characterRenderStatus = "";
 
     final MainActivity host;
     final int mode;
@@ -134,6 +135,9 @@ public class GameView extends FrameLayout {
         float strafeSign = 1f;
         float hitFlash = 0f;
         boolean hasCover = false;
+        // Render-only state; never read by AI decisions or hit detection.
+        float visualLastX, visualLastZ, gaitPhase, gaitBlend, crouchBlend;
+        float visualFire, deathAge, visualBarY;
 
         Bot(boolean enemy, int role) {
             this.enemy = enemy;
@@ -332,6 +336,9 @@ public class GameView extends FrameLayout {
         b.strafeSign = random.nextBoolean() ? 1f : -1f;
         b.hitFlash = 0f;
         b.phase = random.nextFloat() * 6.28f;
+        b.visualLastX=b.x; b.visualLastZ=b.z; b.gaitPhase=b.phase;
+        b.gaitBlend=b.crouchBlend=b.visualFire=b.deathAge=0f;
+        b.visualBarY=2.0f;
     }
 
     boolean blocked(float x, float z, float radius) {
@@ -667,6 +674,7 @@ public class GameView extends FrameLayout {
         b.attackTimer = melee ? 0.85f : (b.role == 1 ? 1.35f : 0.95f)
                 + random.nextFloat() * 0.45f;
 
+        b.visualFire = 1f;
         if (!melee) {
             effects.add(new Effect(b.x, 1.35f, b.z, tx, 1.25f, tz, b.enemy));
         }
@@ -776,6 +784,7 @@ public class GameView extends FrameLayout {
     void killBot(Bot b, boolean byPlayer) {
         if (b.dead) return;
         b.dead = true;
+        b.deathAge = 0f;
         b.respawnAt = SystemClock.uptimeMillis() + 2500L;
         hitMarkerTime = byPlayer ? 0.28f : hitMarkerTime;
         hitMarkerKill = byPlayer;
@@ -894,6 +903,7 @@ public class GameView extends FrameLayout {
         updateReload(now);
         updateBots(dt, now);
         if (firing) shoot(now);
+        updateBotPresentation(dt);
 
         float blendStep = clamp(dt * 10f, 0f, 1f);
         aimBlend += ((aiming ? 1f : 0f) - aimBlend) * blendStep;
@@ -932,6 +942,28 @@ public class GameView extends FrameLayout {
         checkMatch();
     }
 
+    /** Visual-only animation follows real displacement rather than elapsed time alone. */
+    void updateBotPresentation(float dt) {
+        float blend=1f-(float)Math.exp(-dt*10f);
+        for (Bot b : bots) {
+            float dx=b.x-b.visualLastX,dz=b.z-b.visualLastZ;
+            float travel=(float)Math.hypot(dx,dz);
+            b.visualLastX=b.x;b.visualLastZ=b.z;
+            if(b.dead) {
+                b.deathAge=Math.min(3f,b.deathAge+dt);
+                b.gaitBlend+=(0-b.gaitBlend)*blend;
+            } else {
+                float speed=dt>0f && travel<1.5f?travel/dt:0f;
+                float gait=clamp(speed/2.7f,0f,1f);
+                b.gaitBlend+=(gait-b.gaitBlend)*blend;
+                if(travel<1.5f)b.gaitPhase=(b.gaitPhase+travel*6.2831853f/1.05f)%6.2831853f;
+            }
+            float target=(b.aiState==2 || b.aiState==3)?1f:0f;
+            b.crouchBlend+=(target-b.crouchBlend)*blend;
+            b.visualFire=Math.max(0f,b.visualFire-dt*7f);
+        }
+    }
+
     // =========================================================
     // OpenGL ES 2.0 renderer
     // =========================================================
@@ -953,6 +985,8 @@ public class GameView extends FrameLayout {
         WeaponObjModel.Model gloveModel;
         final ViewmodelPose handPose = new ViewmodelPose();
         ObjMaterialRenderer objRenderer;
+        CharacterRenderer characterRenderer;
+        final SoldierPose soldierPose = new SoldierPose();
         String m4a1RenderLabel = "";
         final float[] assetParent = new float[16];
 
@@ -1041,6 +1075,8 @@ public class GameView extends FrameLayout {
             }
 
             objRenderer = ObjMaterialRenderer.tryCreate(host);
+            characterRenderer = CharacterRenderer.tryCreate(host);
+            characterRenderStatus = characterRenderer != null ? "AI RIG+TEX 14J" : "AI FALLBACK";
             try {
                 gloveModel = WeaponObjModel.load(host, "viewmodel/gloves.obj");
                 boolean right = false, left = false, sleeve = false;
@@ -1101,7 +1137,24 @@ public class GameView extends FrameLayout {
                 GLES20.glUniform3f(uCamera, playerX, eyeY, playerZ);
                 drawWorld();
 
-                for (Bot b : bots) if (!b.dead) drawBot(b);
+                if (characterRenderer != null) {
+                    characterRenderer.begin(vp, playerX, eyeY, playerZ);
+                    try {
+                        for (Bot b : bots) {
+                            // A short cosmetic fall, no corpse collision or scoring changes.
+                            if (b.dead && b.deathAge >= 1.35f) continue;
+                            boolean melee = mode == MainActivity.MODE_KNIFE || b.role == 4;
+                            soldierPose.update(b.x,b.z,b.angle,b.phase,b.gaitPhase,b.gaitBlend,
+                                    b.crouchBlend,b.visualFire,clamp(b.hitFlash/.18f,0f,1f),
+                                    b.dead,b.deathAge,melee);
+                            b.visualBarY=soldierPose.barY;
+                            characterRenderer.draw(soldierPose,b.enemy,clamp(b.hitFlash/.18f,0f,1f),melee || b.dead);
+                        }
+                    } finally { characterRenderer.end(program); }
+                    for (Bot b : bots) if (!b.dead) drawCharacterBar(b);
+                } else {
+                    for (Bot b : bots) if (!b.dead) drawBot(b);
+                }
                 drawEffects();
 
                 rifleRenderStatus = "";
@@ -1395,6 +1448,20 @@ public class GameView extends FrameLayout {
             box(40, 0.052f, 74.0f, 15f, 0.025f, 0.12f, 0xFF4A9BCB);
             box(40, 0.06f, 8.0f, 12f, 0.03f, 5f, 0x449B4848);
             box(40, 0.06f, 72.0f, 12f, 0.03f, 5f, 0x44386E9B);
+        }
+
+        /** Compact team/health markers, drawn with the existing world shader. */
+        void drawCharacterBar(Bot b) {
+            Matrix.setIdentityM(parent,0);
+            Matrix.translateM(parent,0,b.x,b.visualBarY,b.z);
+            // Billboard faces the player; depth testing still respects world geometry.
+            float angle=(float)Math.toDegrees(Math.atan2(playerX-b.x,playerZ-b.z));
+            Matrix.rotateM(parent,0,angle,0,1,0);
+            boxLocal(parent,0,0,0,.53f,.046f,.018f,0xFF1F2931);
+            float hp=clamp(b.hp/100f,0f,1f);
+            boxLocal(parent,-.255f+.255f*hp,0,.014f,.51f*hp,.034f,.018f,0xFF55DB82);
+            boxLocalGlow(parent,0,.085f,.014f,.12f,.037f,.019f,
+                    b.enemy?0xFFFF6666:0xFF59C9FF,.12f);
         }
 
         void drawBot(Bot b) {
@@ -2360,6 +2427,13 @@ public class GameView extends FrameLayout {
             if (!handRenderStatus.isEmpty() && !playerDead) {
                 text(c, handRenderStatus, 12, rifleRenderStatus.isEmpty() ? 120 : 132, 9,
                         handRenderStatus.equals("HANDS+TEX") ? 0xFF8DE6AA : 0xFFFFCF81);
+            }
+
+            if (!characterRenderStatus.isEmpty() && !playerDead) {
+                float statusY = 120f + (rifleRenderStatus.isEmpty()?0f:12f)
+                        + (handRenderStatus.isEmpty()?0f:12f);
+                text(c, characterRenderStatus, 12, statusY, 9,
+                        characterRenderStatus.startsWith("AI RIG")?0xFF8DE6AA:0xFFFFCF81);
             }
 
             panel(c, w / 2f - 105, h - 52, 210, 45, 0xCC101827);

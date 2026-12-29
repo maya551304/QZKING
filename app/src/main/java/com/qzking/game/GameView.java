@@ -26,7 +26,8 @@ import javax.microedition.khronos.opengles.GL10;
  */
 public class GameView extends FrameLayout {
 
-    static final String VERSION = "V5.3";
+    static final String VERSION = "V5.4";
+    String rifleRenderStatus = "";
 
     final MainActivity host;
     final int mode;
@@ -943,6 +944,8 @@ public class GameView extends FrameLayout {
         // GL 上下文重建时从 assets 重新加载，避免持有失效的 GPU 状态。
         WeaponObjModel.Model p01Model;
         WeaponObjModel.Model m4a1Model;
+        ObjMaterialRenderer objRenderer;
+        String m4a1RenderLabel = "";
         final float[] assetParent = new float[16];
 
         final float[] projection = new float[16];
@@ -1029,12 +1032,15 @@ public class GameView extends FrameLayout {
                 android.util.Log.e("QZKING", "P-01 OBJ load failed; using procedural fallback", e);
             }
 
+            objRenderer = ObjMaterialRenderer.tryCreate();
             try {
                 m4a1Model = WeaponObjModel.load(host, "weapons/rifle/m4a1.obj");
-                android.util.Log.i("QZKING", "V5.3 M4A1 OBJ loaded: "
-                        + m4a1Model.parts.size() + " material/object parts");
+                m4a1RenderLabel = (objRenderer != null ? "OBJ+MAT " : "OBJ BASIC ")
+                        + m4a1Model.triangleCount() + " tris";
+                android.util.Log.i("QZKING", "V5.4 M4A1: " + m4a1RenderLabel);
             } catch (Exception e) {
                 m4a1Model = null;
+                m4a1RenderLabel = "M4 FALLBACK";
                 android.util.Log.e("QZKING", "M4A1 OBJ load failed; using procedural fallback", e);
             }
         }
@@ -1076,6 +1082,7 @@ public class GameView extends FrameLayout {
                 for (Bot b : bots) if (!b.dead) drawBot(b);
                 drawEffects();
 
+                rifleRenderStatus = "";
                 if (!playerDead) {
                     GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT);
                     setProjection(65f);
@@ -1658,8 +1665,13 @@ public class GameView extends FrameLayout {
             else if (family == 2) drawG36Model(p, base, dark, accent, reloadProgress);
             else if (family == 3) drawBullpupModel(p, base, dark, accent, reloadProgress);
             else if (family == 4) drawRPKModel(p, base, dark, accent, reloadProgress);
-            else if (m4a1Model != null) drawM4A1ObjModel(p, w, m4a1Model, base, accent, reloadProgress);
-            else drawM4Model(p, base, dark, accent, reloadProgress);
+            else if (m4a1Model != null) {
+                rifleRenderStatus = m4a1RenderLabel;
+                drawM4A1ObjModel(p, w, m4a1Model, base, accent, reloadProgress);
+            } else {
+                rifleRenderStatus = "M4 FALLBACK";
+                drawM4Model(p, base, dark, accent, reloadProgress);
+            }
         }
 
         /** V5.3：真实多部件 M4A1 OBJ。模型本体沿 X 轴，旋转后枪口朝屏幕深处 -Z。 */
@@ -1677,30 +1689,43 @@ public class GameView extends FrameLayout {
             Matrix.rotateM(assetParent, 0, -90f, 0f, 1f, 0f);
             Matrix.scaleM(assetParent, 0, 0.65f, 0.65f, 0.65f);
 
-            for (WeaponObjModel.Part part : weaponModel.parts) {
-                String object = part.objectName == null ? "" : part.objectName;
-                float x = 0f, y = 0f, z = 0f;
-                if ("Magazine".equalsIgnoreCase(object)
-                        || "MagazineRibs".equalsIgnoreCase(object)
-                        || "MagBasePlate".equalsIgnoreCase(object)
-                        || "MagFollower".equalsIgnoreCase(object)) {
-                    y = -magDrop * 0.30f;
-                }
-                if ("BoltCarrier".equalsIgnoreCase(object)
-                        || "BoltCarrierDetail".equalsIgnoreCase(object)
-                        || "ChargingHandle".equalsIgnoreCase(object)) x = boltBack;
+            boolean advanced = objRenderer != null;
+            if (advanced) objRenderer.begin(0f, 0f, 0f);
+            try {
+                for (WeaponObjModel.Part part : weaponModel.parts) {
+                    String object = part.objectName == null ? "" : part.objectName;
+                    float x = 0f, y = 0f, z = 0f;
+                    if ("Magazine".equalsIgnoreCase(object)
+                            || "MagazineRibs".equalsIgnoreCase(object)
+                            || "MagBasePlate".equalsIgnoreCase(object)
+                            || "MagFollower".equalsIgnoreCase(object)) {
+                        y = -magDrop * 0.30f;
+                    }
+                    if ("BoltCarrier".equalsIgnoreCase(object)
+                            || "BoltCarrierDetail".equalsIgnoreCase(object)
+                            || "ChargingHandle".equalsIgnoreCase(object)) x = boltBack;
 
-                int color = part.color;
-                String material = part.materialName == null ? "" : part.materialName.toLowerCase(Locale.ROOT);
-                if (material.contains("polymer") || material.contains("rubber")) {
-                    float tint = (w.name != null && (w.name.contains("黄金")
-                            || w.name.contains("烈焰") || w.name.contains("冰"))) ? 0.34f : 0.12f;
-                    color = blendColor(color, base, tint);
-                } else if (material.contains("accent")) {
-                    color = accent;
+                    int color = part.color;
+                    String material = part.materialName == null ? "" : part.materialName.toLowerCase(Locale.ROOT);
+                    if (material.contains("polymer") || material.contains("rubber")) {
+                        float tint = (w.name != null && (w.name.contains("黄金")
+                                || w.name.contains("烈焰") || w.name.contains("冰"))) ? 0.34f : 0.12f;
+                        color = blendColor(color, base, tint);
+                    } else if (material.contains("accent")) {
+                        color = accent;
+                    }
+                    if (advanced) {
+                        Matrix.setIdentityM(local, 0);
+                        Matrix.translateM(local, 0, x, y, z);
+                        Matrix.multiplyMM(model, 0, assetParent, 0, local, 0);
+                        objRenderer.draw(part, model, vp, color);
+                    } else {
+                        drawMesh(part.vertices, part.vertexCount, assetParent,
+                                x, y, z, 1f, 1f, 1f, color);
+                    }
                 }
-                drawMesh(part.vertices, part.vertexCount, assetParent,
-                        x, y, z, 1f, 1f, 1f, color);
+            } finally {
+                if (advanced) objRenderer.end(program);
             }
         }
 
@@ -2295,6 +2320,10 @@ public class GameView extends FrameLayout {
             text(c, timer, w / 2f - 35, 44, 13, Color.WHITE);
             text(c, "击杀 " + kills + "  死亡 " + deaths, 12, 91, 13, Color.WHITE);
             text(c, "QZKING " + VERSION, 12, 107, 9, 0xFFB9C7D1);
+            if (!rifleRenderStatus.isEmpty() && !playerDead) {
+                text(c, rifleRenderStatus, 12, 120, 9,
+                        rifleRenderStatus.startsWith("OBJ+MAT") ? 0xFF8DE6AA : 0xFFFFCF81);
+            }
 
             panel(c, w / 2f - 105, h - 52, 210, 45, 0xCC101827);
             String ammunition;

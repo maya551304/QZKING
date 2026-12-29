@@ -18,7 +18,7 @@ public class MainActivity extends Activity {
     // PART 1 START
     // ==============================
 
-    static final String VERSION = "V5.3";
+    static final String VERSION = "V5.4";
 
     static final String[] RANKS = {
         "青铜", "白银", "黄金",

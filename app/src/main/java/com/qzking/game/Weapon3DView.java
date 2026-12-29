@@ -27,6 +27,8 @@ public class Weapon3DView extends GLSurfaceView implements GLSurfaceView.Rendere
             model = new float[16], mvp = new float[16];
     private Mesh cube, cylinder;
     private WeaponObjModel.Model m4a1Model;
+    private ObjMaterialRenderer objRenderer;
+    private boolean m4a1LoadAttempted;
 
     public Weapon3DView(Context c, String n, int t, int g, int s) {
         super(c);
@@ -162,16 +164,10 @@ public class Weapon3DView extends GLSurfaceView implements GLSurfaceView.Rendere
         umvp = GLES20.glGetUniformLocation(program, "uMvp");
         umodel = GLES20.glGetUniformLocation(program, "uModel");
         ucolor = GLES20.glGetUniformLocation(program, "uColor");
-        try {
-            if (type == 1 && rifleFamily() == 0) {
-                m4a1Model = WeaponObjModel.load(getContext(), "weapons/rifle/m4a1.obj");
-                android.util.Log.i("QZKING", "Weapon preview M4A1 OBJ loaded: "
-                        + m4a1Model.parts.size() + " parts");
-            }
-        } catch (Exception e) {
-            m4a1Model = null;
-            android.util.Log.e("QZKING", "Weapon preview M4A1 OBJ load failed", e);
-        }
+        // Context recreated: load the rifle only if/when that family is shown.
+        objRenderer = null;
+        m4a1Model = null;
+        m4a1LoadAttempted = false;
         Matrix.setLookAtM(view, 0, 0f, 1.15f, 5.2f, 0f, 0f, 0f, 0f, 1f, 0f);
     }
 
@@ -253,14 +249,32 @@ public class Weapon3DView extends GLSurfaceView implements GLSurfaceView.Rendere
             shotgun();
             return;
         }
-        if (type == 1 && rifleFamily() == 0 && m4a1Model != null) {
-            drawM4A1ObjPreview();
-            return;
+        if (type == 1 && rifleFamily() == 0) {
+            ensureM4A1Loaded();
+            if (m4a1Model != null) {
+                drawM4A1ObjPreview();
+                return;
+            }
         }
         if (type == 0) sniper();
         else if (type == 2) pistol();
         else if (type == 3) knife();
         else rifle();
+    }
+
+    private void ensureM4A1Loaded() {
+        if (m4a1LoadAttempted) return;
+        m4a1LoadAttempted = true;
+        try {
+            m4a1Model = WeaponObjModel.load(getContext(), "weapons/rifle/m4a1.obj");
+            objRenderer = ObjMaterialRenderer.tryCreate();
+            android.util.Log.i("QZKING", "V5.4 Weapon preview: "
+                    + (objRenderer != null ? "OBJ+MAT " : "OBJ BASIC ")
+                    + m4a1Model.triangleCount() + " tris");
+        } catch (Exception e) {
+            m4a1Model = null;
+            android.util.Log.e("QZKING", "Weapon preview M4A1 OBJ load failed", e);
+        }
     }
 
     private boolean isShotgunName(String n) {
@@ -270,6 +284,11 @@ public class Weapon3DView extends GLSurfaceView implements GLSurfaceView.Rendere
 
     /** 与 GameView 使用相同的 AR 家族映射：AR-01 为 M4A1。 */
     private int rifleFamily() {
+        String n = name == null ? "" : name.toUpperCase(Locale.ROOT);
+        if (n.contains("AK") || n.contains("47")) return 1;
+        if (n.contains("G36")) return 2;
+        if (n.contains("QBZ") || n.contains("95")) return 3;
+        if (n.contains("RPK")) return 4;
         return Math.floorMod(Math.floorMod(style, 5) - 1, 5);
     }
 
@@ -281,15 +300,22 @@ public class Weapon3DView extends GLSurfaceView implements GLSurfaceView.Rendere
         Matrix.scaleM(local, 0, 0.94f, 0.94f, 0.94f);
         Matrix.multiplyMM(model, 0, rot, 0, local, 0);
 
-        for (WeaponObjModel.Part part : m4a1Model.parts) {
-            int color = part.color;
-            String material = part.materialName == null ? "" : part.materialName.toLowerCase(Locale.ROOT);
-            if (material.contains("polymer") || material.contains("rubber")) {
-                color = blend(color, base(), 0.12f);
-            } else if (material.contains("accent")) {
-                color = accent();
+        boolean advanced = objRenderer != null;
+        if (advanced) objRenderer.begin(0f, 1.15f, 5.2f);
+        try {
+            for (WeaponObjModel.Part part : m4a1Model.parts) {
+                int color = part.color;
+                String material = part.materialName == null ? "" : part.materialName.toLowerCase(Locale.ROOT);
+                if (material.contains("polymer") || material.contains("rubber")) {
+                    color = blend(color, base(), 0.12f);
+                } else if (material.contains("accent")) {
+                    color = accent();
+                }
+                if (advanced) objRenderer.draw(part, model, vp, color);
+                else drawObjBuffer(part.vertices, part.vertexCount, color);
             }
-            drawObjBuffer(part.vertices, part.vertexCount, color);
+        } finally {
+            if (advanced) objRenderer.end(program);
         }
     }
 

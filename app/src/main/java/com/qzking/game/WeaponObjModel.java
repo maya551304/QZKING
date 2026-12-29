@@ -18,7 +18,7 @@ import java.util.Map;
 
 /**
  * Lightweight OBJ/MTL loader for QZKING's OpenGL ES 2.0 renderer.
- * Supports v, vn, f (including negative indices), o/g, usemtl and MTL Kd/d.
+ * Supports v, vn, f (including negative indices), o/g, usemtl and MTL Ka/Kd/Ks/Ns/d/Tr.
  * Faces are triangulated on load and converted to interleaved position/normal data.
  */
 public final class WeaponObjModel {
@@ -30,20 +30,48 @@ public final class WeaponObjModel {
         public final FloatBuffer vertices;
         public final int vertexCount;
         public final int color;
+        public final Material material;
 
         Part(String objectName, String materialName, FloatBuffer vertices,
-             int vertexCount, int color) {
+             int vertexCount, Material material) {
             this.objectName = objectName;
             this.materialName = materialName;
             this.vertices = vertices;
             this.vertexCount = vertexCount;
+            this.material = material;
+            this.color = material.color;
+        }
+    }
+
+    /** Static material values; opaque OBJ rendering preserves the existing color API. */
+    public static final class Material {
+        public final int color;
+        public final float ar, ag, ab, sr, sg, sb, shininess;
+        Material(int color, float ar, float ag, float ab,
+                 float sr, float sg, float sb, float shininess) {
             this.color = color;
+            this.ar = ar; this.ag = ag; this.ab = ab;
+            this.sr = sr; this.sg = sg; this.sb = sb;
+            this.shininess = shininess;
+        }
+
+        static Material fallback(String name) {
+            int c = fallbackColor(name);
+            return new Material(c, Color.red(c)/255f * .24f,
+                    Color.green(c)/255f * .24f, Color.blue(c)/255f * .24f,
+                    .10f, .10f, .10f, 32f);
         }
     }
 
     public static final class Model {
         public final List<Part> parts;
         public final String source;
+
+        public int triangleCount() {
+            int total = 0;
+            for (Part p : parts) total += p.vertexCount / 3;
+            return total;
+        }
 
         Model(List<Part> parts, String source) {
             this.parts = parts;
@@ -61,16 +89,16 @@ public final class WeaponObjModel {
             data.add(n[0]); data.add(n[1]); data.add(n[2]);
         }
 
-        Part finish(Map<String, Integer> materials) {
+        Part finish(Map<String, Material> materials) {
             if (data.isEmpty()) return null;
             ByteBuffer bb = ByteBuffer.allocateDirect(data.size() * 4)
                     .order(ByteOrder.nativeOrder());
             FloatBuffer fb = bb.asFloatBuffer();
             for (Float value : data) fb.put(value);
             fb.position(0);
-            int color = materials.containsKey(materialName)
-                    ? materials.get(materialName) : fallbackColor(materialName);
-            return new Part(objectName, materialName, fb, data.size() / 6, color);
+            Material material = materials.get(materialName);
+            if (material == null) material = Material.fallback(materialName);
+            return new Part(objectName, materialName, fb, data.size() / 6, material);
         }
     }
 
@@ -84,7 +112,7 @@ public final class WeaponObjModel {
         int slash = assetPath.lastIndexOf('/');
         if (slash >= 0) folder = assetPath.substring(0, slash + 1);
 
-        Map<String, Integer> materials = new LinkedHashMap<>();
+        Map<String, Material> materials = new LinkedHashMap<>();
         ArrayList<float[]> positions = new ArrayList<>();
         ArrayList<float[]> normals = new ArrayList<>();
         ArrayList<Part> parts = new ArrayList<>();
@@ -162,29 +190,51 @@ public final class WeaponObjModel {
     }
 
     private static void loadMtl(Context context, String path,
-                                Map<String, Integer> materials) throws IOException {
+                                Map<String, Material> materials) throws IOException {
         try (InputStream in = context.getAssets().open(path);
              BufferedReader reader = new BufferedReader(new InputStreamReader(in))) {
             String name = null;
-            float r = 0.5f, g = 0.5f, b = 0.5f, alpha = 1f;
+            float r = .5f, g = .5f, b = .5f, alpha = 1f;
+            float ar = -1f, ag = -1f, ab = -1f;
+            float sr = .10f, sg = .10f, sb = .10f, ns = 32f;
             String line;
             while ((line = reader.readLine()) != null) {
                 line = line.trim();
                 if (line.isEmpty() || line.startsWith("#")) continue;
                 String[] t = line.split("\\s+");
                 if ("newmtl".equals(t[0]) && t.length >= 2) {
-                    if (name != null) materials.put(name, toColor(r, g, b, alpha));
-                    name = t[1]; r = g = b = 0.5f; alpha = 1f;
+                    if (name != null) materials.put(name,
+                            makeMaterial(r,g,b,alpha,ar,ag,ab,sr,sg,sb,ns));
+                    name = t[1]; r = g = b = .5f; alpha = 1f;
+                    ar = ag = ab = -1f; sr = sg = sb = .10f; ns = 32f;
                 } else if ("Kd".equals(t[0]) && t.length >= 4) {
                     r = parseFloat(t[1]); g = parseFloat(t[2]); b = parseFloat(t[3]);
+                } else if ("Ka".equals(t[0]) && t.length >= 4) {
+                    ar = parseFloat(t[1]); ag = parseFloat(t[2]); ab = parseFloat(t[3]);
+                } else if ("Ks".equals(t[0]) && t.length >= 4) {
+                    sr = parseFloat(t[1]); sg = parseFloat(t[2]); sb = parseFloat(t[3]);
+                } else if ("Ns".equals(t[0]) && t.length >= 2) {
+                    ns = parseFloat(t[1]);
                 } else if ("d".equals(t[0]) && t.length >= 2) {
                     alpha = clamp(parseFloat(t[1]), 0f, 1f);
                 } else if ("Tr".equals(t[0]) && t.length >= 2) {
                     alpha = 1f - clamp(parseFloat(t[1]), 0f, 1f);
                 }
             }
-            if (name != null) materials.put(name, toColor(r, g, b, alpha));
+            if (name != null) materials.put(name,
+                    makeMaterial(r,g,b,alpha,ar,ag,ab,sr,sg,sb,ns));
         }
+    }
+
+    private static Material makeMaterial(float r,float g,float b,float alpha,
+                                         float ar,float ag,float ab,
+                                         float sr,float sg,float sb,float ns) {
+        return new Material(toColor(r,g,b,alpha),
+                clamp(ar < 0f ? r*.24f : ar, 0f, 1f),
+                clamp(ag < 0f ? g*.24f : ag, 0f, 1f),
+                clamp(ab < 0f ? b*.24f : ab, 0f, 1f),
+                clamp(sr,0f,1f),clamp(sg,0f,1f),clamp(sb,0f,1f),
+                clamp(ns,2f,256f));
     }
 
     private static int toColor(float r, float g, float b, float a) {
@@ -222,9 +272,11 @@ public final class WeaponObjModel {
 
     private static int parseIndex(String value, int count) {
         int index = Integer.parseInt(value);
-        if (index > 0) return index - 1;
-        if (index < 0) return count + index;
-        throw new IllegalArgumentException("OBJ index cannot be zero");
+        if (index == 0) throw new IllegalArgumentException("OBJ index cannot be zero");
+        int resolved = index > 0 ? index - 1 : count + index;
+        if (resolved < 0 || resolved >= count)
+            throw new IllegalArgumentException("OBJ index out of range: " + value);
+        return resolved;
     }
 
     private static void addTriangle(Builder out, List<float[]> positions,

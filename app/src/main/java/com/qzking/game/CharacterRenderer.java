@@ -12,7 +12,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 
-/** V5.7 GPU joint rendering: 14 transforms, one rigid bone per vertex, seven material VBOs. */
+/** V5.8 GPU joint rendering: 14 transforms, one rigid bone per vertex, seven material VBOs. */
 final class CharacterRenderer {
     private static final String VERTEX =
             "attribute vec3 aPosition;\n" +
@@ -60,16 +60,19 @@ final class CharacterRenderer {
             " vec3 n=normalize(vN);vec3 v=normalize(uEye-vP);\n" +
             " vec3 key=normalize(vec3(-0.48,0.85,0.55));\n" +
             " vec3 fill=normalize(vec3(0.60,0.20,-0.65));\n" +
-            " vec3 base=uColor;float rough=0.75;\n" +
-            " if(uKind<1.5){vec3 t=texture2D(uFabric,vUV).rgb; base*=0.68+0.50*t.r; rough=t.g;}\n" +
-            " if(uKind<0.5)base=mix(base,uTeam,0.43);\n" +
-            " if(uKind>3.5&&uKind<4.5){base=uTeam;rough=0.68;}\n" +
-            " if(uKind>4.5&&uKind<5.5)rough=0.22;\n" +
+            " vec3 base=uColor;float rough=0.74;\n" +
+            " vec3 t=texture2D(uFabric,vUV).rgb;\n" +
+            " if(uKind<1.5){base*=0.58+0.65*t.r;rough=t.g;}\n" +
+            " if(uKind>1.5&&uKind<3.5){base*=0.86+0.24*t.b;rough=0.48+0.24*t.g;}\n" +
+            " if(uKind<0.5)base=mix(base,uTeam,0.53);\n" +
+            " if(uKind>3.5&&uKind<4.5){base=uTeam*(0.86+0.20*t.r);rough=0.68;}\n" +
+            " if(uKind>4.5&&uKind<5.5){rough=0.18;base*=0.7+0.55*max(n.y,0.0);}\n" +
             " float kd=max(dot(n,key),0.0); float fd=max(dot(n,fill),0.0);\n" +
             " float sp=pow(max(dot(n,normalize(key+v)),0.0),mix(60.0,10.0,rough));\n" +
             " float rim=pow(1.0-max(dot(n,v),0.0),3.0);\n" +
-            " vec3 rgb=base*(0.38+0.52*kd+0.21*fd+0.12*max(n.y,0.0))+vec3(sp*(0.035+0.15*(1.0-rough))+rim*0.025);\n" +
-            " rgb=pow(clamp(rgb,0.0,1.0),vec3(0.82));\n" +
+            " vec3 rgb=base*(0.48+0.57*kd+0.24*fd+0.16*max(n.y,0.0))+vec3(sp*(0.04+0.21*(1.0-rough)))+vec3(0.13,0.20,0.26)*rim*0.22;\n" +
+            " if(uKind>4.5&&uKind<5.5)rgb+=vec3(0.16,0.27,0.33)*(sp*0.65+rim*0.32);\n" +
+            " rgb=pow(clamp(rgb,0.0,1.0),vec3(0.78));\n" +
             " rgb=mix(rgb,vec3(0.93,0.75,0.68),clamp(uHit,0.0,1.0)*0.23);\n" +
             " float fog=clamp((length(uEye-vP)-34.0)/92.0,0.0,0.62);\n" +
             " gl_FragColor=vec4(mix(rgb,vec3(0.46,0.66,0.82),fog),1.0);\n" +
@@ -86,7 +89,7 @@ final class CharacterRenderer {
     static CharacterRenderer tryCreate(Context context) {
         try { return new CharacterRenderer(context); }
         catch (Exception e) {
-            Log.e("QZKING","V5.7 soldier mesh unavailable; using legacy characters",e);
+            Log.e("QZKING","V5.8 soldier mesh unavailable; using legacy characters",e);
             return null;
         }
     }
@@ -143,7 +146,7 @@ final class CharacterRenderer {
             }
             uploadTexture(context);
             success=true;
-            Log.i("QZKING","V5.7 character: "+triangleCount+" tris, "+SoldierPose.BONES+" joints, "+buffers.length+" material batches");
+            Log.i("QZKING","V5.8 character: "+triangleCount+" tris, "+SoldierPose.BONES+" joints, "+buffers.length+" material batches");
         } finally {
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER,0);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
@@ -203,8 +206,8 @@ final class CharacterRenderer {
 
     void draw(SoldierPose pose,boolean enemy,float hit,boolean hideProp) {
         GLES20.glUniformMatrix4fv(uBones,SoldierPose.BONES,false,pose.palette,0);
-        if(enemy)GLES20.glUniform3f(uTeam,.66f,.20f,.15f);
-        else GLES20.glUniform3f(uTeam,.12f,.39f,.72f);
+        if(enemy)GLES20.glUniform3f(uTeam,.70f,.18f,.13f);
+        else GLES20.glUniform3f(uTeam,.105f,.40f,.78f);
         GLES20.glUniform1f(uHit,SoldierPose.clamp(hit,0,1));
         for(int k=0;k<buffers.length;k++){
             if(k==6&&hideProp)continue;

@@ -26,7 +26,7 @@ import javax.microedition.khronos.opengles.GL10;
  */
 public class GameView extends FrameLayout {
 
-    static final String VERSION = "V5.7";
+    static final String VERSION = "V5.8";
     String rifleRenderStatus = "";
     String handRenderStatus = "";
     String characterRenderStatus = "";
@@ -798,7 +798,6 @@ public class GameView extends FrameLayout {
                 kills++;
                 if (!training()) {
                     host.totalKills++;
-                    host.points += 10;
                 }
             }
         } else {
@@ -861,20 +860,19 @@ public class GameView extends FrameLayout {
     }
 
     void finishGame(boolean victory) {
-        if (gameFinished) return;
+        if (gameFinished || training()) return;
         gameFinished = true;
         active = false;
         firing = false;
 
         post(() -> {
-            if (victory) {
-                host.totalWins++;
-                host.points += 50;
-            } else {
-                host.totalLosses++;
-                host.points = Math.max(0, host.points - 20);
-            }
-            host.saveGame();
+            int previousPoints = host.points;
+            int previousCoins = host.economy.coins();
+            host.recordMatchResult(victory);
+            int pointDelta = host.points - previousPoints;
+            int coinDelta = host.economy.coins() - previousCoins;
+            String reward = "\n本局积分：" + (pointDelta >= 0 ? "+" : "") + pointDelta
+                    + "\n本局金币：+" + coinDelta;
 
             new AlertDialog.Builder(host)
                     .setTitle(victory ? "战斗胜利" : "战斗失败")
@@ -883,7 +881,9 @@ public class GameView extends FrameLayout {
                             "\n蓝队：" + blueScore +
                             "\n红队：" + redScore +
                             "\n段位：" + host.rankName() +
-                            "\n积分：" + host.points)
+                            reward +
+                            "\n当前积分：" + host.points +
+                            "\n金币余额：" + host.economy.coins())
                     .setPositiveButton("返回大厅", (d, w) -> host.showMenu())
                     .setNegativeButton("重新开始", (d, w) -> {
                         synchronized (lock) { resetMatch(); }
@@ -891,6 +891,11 @@ public class GameView extends FrameLayout {
                     .setOnCancelListener(d -> host.showMenu())
                     .show();
         });
+    }
+
+    boolean sniperScoped() {
+        return !playerDead && aiming && weapons[currentSlot] != null
+                && weapons[currentSlot].type == MainActivity.SNIPER;
     }
 
     void update() {
@@ -1076,7 +1081,7 @@ public class GameView extends FrameLayout {
 
             objRenderer = ObjMaterialRenderer.tryCreate(host);
             characterRenderer = CharacterRenderer.tryCreate(host);
-            characterRenderStatus = characterRenderer != null ? "AI RIG+TEX 14J" : "AI FALLBACK";
+            characterRenderStatus = characterRenderer != null ? "AI RIG+TEX 14J V2" : "AI FALLBACK";
             try {
                 gloveModel = WeaponObjModel.load(host, "viewmodel/gloves.obj");
                 boolean right = false, left = false, sleeve = false;
@@ -1159,7 +1164,9 @@ public class GameView extends FrameLayout {
 
                 rifleRenderStatus = "";
                 handRenderStatus = "";
-                if (!playerDead) {
+                // A scope is an unobstructed scene pass + HUD reticle.
+                // Suppress ALL first-person geometry, including optics, hands and shells.
+                if (!playerDead && !sniperScoped()) {
                     GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT);
                     setProjection(65f);
                     Matrix.setIdentityM(view, 0);
@@ -2380,10 +2387,12 @@ public class GameView extends FrameLayout {
             c.scale(unit, unit);
 
             synchronized (lock) {
+                // Mask behind the controls; the scope never covers the touch UI.
+                if (sniperScoped()) drawCrosshair(c);
                 drawStatus(c);
                 drawMinimap(c);
                 drawControls(c);
-                drawCrosshair(c);
+                if (!sniperScoped()) drawCrosshair(c);
                 drawKillFeed(c);
 
                 if (damageFlash > 0f) {
@@ -2419,6 +2428,9 @@ public class GameView extends FrameLayout {
             text(c, timer, w / 2f - 35, 44, 13, Color.WHITE);
             text(c, "击杀 " + kills + "  死亡 " + deaths, 12, 91, 13, Color.WHITE);
             text(c, "QZKING " + VERSION, 12, 107, 9, 0xFFB9C7D1);
+            if (sniperScoped()) {
+                text(c, "SCOPE CLEAR", 12, 157, 9, 0xFF8DE6AA);
+            }
             if (!rifleRenderStatus.isEmpty() && !playerDead) {
                 text(c, rifleRenderStatus, 12, 120, 9,
                         rifleRenderStatus.startsWith("OBJ+TEX") ? 0xFF8DE6AA : 0xFFFFCF81);
@@ -2537,21 +2549,35 @@ public class GameView extends FrameLayout {
 
         void drawCrosshair(Canvas c) {
             float cx = w / 2f, cy = h / 2f;
-            if (aiming && currentSlot == 1) {
-                float r = h * 0.43f;
+            if (sniperScoped()) {
+                float r = Math.min(h, w) * 0.46f;
                 Path mask = new Path();
                 mask.addRect(0, 0, w, h, Path.Direction.CW);
                 mask.addCircle(cx, cy, r, Path.Direction.CCW);
                 mask.setFillType(Path.FillType.EVEN_ODD);
-                p.setColor(0xDD000000);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xFF080C11);
                 c.drawPath(mask, p);
                 p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(3);
-                p.setColor(Color.BLACK);
-                c.drawCircle(cx, cy, r, p);
-                c.drawLine(cx - r, cy, cx + r, cy, p);
-                c.drawLine(cx, cy - r, cx, cy + r, p);
+                p.setStrokeWidth(2.4f);
+                p.setColor(0xFF15212B);
+                c.drawCircle(cx, cy, r-1.2f, p);
+                // Thin, high-contrast reticle with an open center for target visibility.
+                p.setColor(0xEE000000);
+                p.setStrokeWidth(1.20f);
+                c.drawLine(cx-r+2,cy,cx-5,cy,p);
+                c.drawLine(cx+5,cy,cx+r-2,cy,p);
+                c.drawLine(cx,cy-r+2,cx,cy-5,p);
+                c.drawLine(cx,cy+5,cx,cy+r-2,p);
+                p.setColor(0xEFFFFFFF);
+                p.setStrokeWidth(.65f);
+                c.drawLine(cx-25,cy+.8f,cx-5,cy+.8f,p);
+                c.drawLine(cx+5,cy+.8f,cx+25,cy+.8f,p);
+                c.drawLine(cx+.8f,cy-25,cx+.8f,cy-5,p);
+                c.drawLine(cx+.8f,cy+5,cx+.8f,cy+25,p);
                 p.setStyle(Paint.Style.FILL);
+                p.setColor(0xFFFF6A60);
+                c.drawCircle(cx, cy, .8f, p);
             } else {
                 float movement = clamp(Math.abs(moveX) + Math.abs(moveY), 0f, 1f);
                 float gap = 4f + movement * 5f + sprintBlend * 6f + recoil * 7f;

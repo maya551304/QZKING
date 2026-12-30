@@ -18,7 +18,7 @@ public class MainActivity extends Activity {
     // PART 1 START
     // ==============================
 
-    static final String VERSION = "V5.7";
+    static final String VERSION = "V5.8";
 
     static final String[] RANKS = {
         "青铜", "白银", "黄金",
@@ -125,6 +125,7 @@ public class MainActivity extends Activity {
     SharedPreferences save;
 
     int points = 0;
+    final WeaponEconomy economy = new WeaponEconomy();
 
     int totalWins = 0;
     int totalLosses = 0;
@@ -351,9 +352,14 @@ public class MainActivity extends Activity {
             }
         }
 
-        boolean unlocked() {
-
-            return grade <= rank();
+        // Unlock means purchase eligibility, not ownership.
+        boolean unlocked() { return grade <= rank(); }
+        boolean owned() { return economy.owns(id); }
+        int price() { return WeaponEconomy.price(grade); }
+        String shopStatus() {
+            if (owned()) return loadout[slotForType(type)] == id - 1 ? "已装备" : "已拥有";
+            if (unlocked()) return "可购买 · " + price() + " 金币";
+            return "需" + RANKS[grade] + "段位 · " + price() + " 金币";
         }
     }
 
@@ -685,8 +691,7 @@ public class MainActivity extends Activity {
 
         Weapon w = weapons.get(index);
 
-        if(!w.unlocked()) {
-
+        if(!w.owned()) {
             return false;
         }
 
@@ -719,6 +724,26 @@ public class MainActivity extends Activity {
         return true;
     }
 
+    WeaponEconomy.Purchase purchaseWeapon(int index) {
+        if(index < 0 || index >= weapons.size()) return WeaponEconomy.Purchase.INVALID;
+        Weapon w = weapons.get(index);
+        WeaponEconomy.Purchase result = economy.purchase(w.id, w.grade, rank());
+        if(result == WeaponEconomy.Purchase.BOUGHT) saveGame();
+        return result;
+    }
+
+    // Called once by a completed, non-training match on the UI thread.
+    void recordMatchResult(boolean victory) {
+        points = WeaponEconomy.pointsAfter(points, victory);
+        if(victory) {
+            totalWins = WeaponEconomy.saturatingAdd(totalWins, 1);
+            economy.awardVictory();
+        } else {
+            totalLosses = WeaponEconomy.saturatingAdd(totalLosses, 1);
+        }
+        saveGame();
+    }
+
     // ==============================
     // 装备检查
     // ==============================
@@ -739,7 +764,7 @@ public class MainActivity extends Activity {
 
                 valid =
                     w.type == SLOT_TYPES[i] &&
-                    w.unlocked();
+                    w.owned();
             }
 
             if(!valid) {
@@ -868,6 +893,12 @@ public class MainActivity extends Activity {
             save.getInt("points", 0)
         );
 
+        // Preserve existing rank/statistics, but old unlocks were never purchases.
+        // Seed only the four free starter weapons. Stable catalog IDs are saved.
+        economy.restore(save.getInt("weaponCoins", 0),
+                save.getString("ownedWeaponIds", ""));
+        for (int type : SLOT_TYPES) economy.grantStarter(weapons.get(firstWeapon(type)).id);
+
         totalWins = save.getInt(
             "totalWins", 0
         );
@@ -907,7 +938,7 @@ public class MainActivity extends Activity {
 
                 Weapon w = weapons.get(old);
 
-                if(w.unlocked()) {
+                if(w.owned()) {
 
                     loadout[
                         slotForType(w.type)
@@ -950,6 +981,8 @@ public class MainActivity extends Activity {
         editor.putInt(
             "points", points
         );
+        editor.putInt("weaponCoins", economy.coins());
+        editor.putString("ownedWeaponIds", economy.serializeOwned());
 
         editor.putInt(
             "totalWins", totalWins
@@ -2369,7 +2402,7 @@ public class MainActivity extends Activity {
 
         root.addView(
             createLabel(
-                "TACTICAL COMBAT  V3.0",
+                "TACTICAL COMBAT  " + VERSION,
                 13,
                 Color.LTGRAY
             )
@@ -2406,6 +2439,8 @@ public class MainActivity extends Activity {
             )
         );
 
+        rankCard.addView(createLabel("金币：" + economy.coins()
+                + "    胜利 +50积分 / +20金币", 15, 0xFFFFD16B));
         root.addView(rankCard);
 
         addSpace(root, 8);
@@ -2547,7 +2582,7 @@ public class MainActivity extends Activity {
 
         addButton(
             root,
-            "武器仓库",
+            "武器商店 / 仓库",
             this::showWeapons
         );
 
@@ -2709,7 +2744,7 @@ public class MainActivity extends Activity {
 
         root.addView(
             createLabel(
-                "武器仓库",
+                "武器商店",
                 28,
                 CYAN
             )
@@ -2717,11 +2752,13 @@ public class MainActivity extends Activity {
 
         root.addView(
             createLabel(
-                "共200种武器",
-                14,
-                Color.WHITE
+                "金币：" + economy.coins() + "    已拥有 " + economy.count() + "/200",
+                15,
+                0xFFFFD16B
             )
         );
+
+        root.addView(createLabel("达到段位后可购买；已购买的武器才可装备。", 12, Color.LTGRAY));
 
         // 武器分类
 
@@ -2883,20 +2920,14 @@ public class MainActivity extends Activity {
             )
         );
 
-        String status =
-            w.unlocked()
-                ? "已解锁"
-                : "需要" +
-                    RANKS[w.grade] +
-                    "段位";
+        String status = w.shopStatus();
 
         info.addView(
             createLabel(
                 status,
                 12,
-                w.unlocked()
-                    ? 0xFF4BE28B
-                    : 0xFFFF7777
+                w.owned() ? 0xFF4BE28B
+                    : (w.unlocked() ? 0xFFFFD16B : 0xFFFF7777)
             )
         );
 
@@ -2989,33 +3020,40 @@ public class MainActivity extends Activity {
 
         dialog.setTitle(w.name);
 
-        dialog.setView(panel);
+        ScrollView detailScroll = new ScrollView(this);
+        detailScroll.addView(panel);
+        dialog.setView(detailScroll);
 
-        if(w.unlocked()) {
+        panel.addView(createLabel(
+                "所需段位：" + RANKS[w.grade] +
+                "\n状态：" + w.shopStatus() +
+                "\n金币余额：" + economy.coins(), 14, 0xFFFFD16B));
 
-            dialog.setPositiveButton(
-                "装备到背包",
-                (d, which) -> {
-
-                    equipWeapon(index);
-
-                    Toast.makeText(
-                        this,
-                        "已装备：" + w.name,
-                        Toast.LENGTH_SHORT
-                    ).show();
-
+        if(w.owned()) {
+            dialog.setPositiveButton("装备到背包", (d, which) -> {
+                if(equipWeapon(index)) {
+                    Toast.makeText(this, "已装备：" + w.name, Toast.LENGTH_SHORT).show();
                     showWeapons();
                 }
-            );
-
+            });
+        } else if(!w.unlocked()) {
+            dialog.setMessage("达到" + RANKS[w.grade] + "段位后才可购买。");
+        } else if(economy.coins() < w.price()) {
+            dialog.setMessage("金币不足，还差 " + (w.price()-economy.coins()) + " 金币。");
         } else {
-
-            dialog.setMessage(
-                "达到" +
-                RANKS[w.grade] +
-                "段位后解锁。"
-            );
+            dialog.setPositiveButton("购买 · " + w.price() + " 金币", (d, which) -> {
+                WeaponEconomy.Purchase result = purchaseWeapon(index);
+                String message;
+                switch(result) {
+                    case BOUGHT: message = "购买成功！请在背包中装备。"; break;
+                    case OWNED: message = "你已拥有这件武器。"; break;
+                    case RANK_LOCKED: message = "当前段位不足。"; break;
+                    case NOT_ENOUGH: message = "金币不足。"; break;
+                    default: message = "购买失败。";
+                }
+                Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+                showWeapons();
+            });
         }
 
         dialog.setNegativeButton(
@@ -3047,7 +3085,7 @@ public class MainActivity extends Activity {
 
         root.addView(
             createLabel(
-                "四个武器槽位 · 同时携带",
+                "四个武器槽位 · 已拥有 " + economy.count() + " / 200 · 金币 " + economy.coins(),
                 14,
                 Color.WHITE
             )
@@ -3186,82 +3224,31 @@ public class MainActivity extends Activity {
     // ==============================
 
     void showSlotWeapons(int slot) {
-
         int type = SLOT_TYPES[slot];
-
-        LinearLayout list =
-            new LinearLayout(this);
-
-        list.setOrientation(
-            LinearLayout.VERTICAL
-        );
-
-        ScrollView scroll =
-            new ScrollView(this);
-
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll = new ScrollView(this);
         scroll.addView(list);
-
-        for(int i = 0;
-            i < weapons.size();
-            i++) {
-
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("选择已拥有的" + SLOT_NAMES[slot])
+                .setView(scroll)
+                .setNeutralButton("前往武器商店", (d, w) -> showWeapons())
+                .setNegativeButton("关闭", null)
+                .create();
+        for(int i = 0; i < weapons.size(); i++) {
             Weapon w = weapons.get(i);
-
-            if(w.type != type) {
-                continue;
-            }
-
+            if(w.type != type || !w.owned()) continue;
             final int index = i;
-
-            Button b =
-                createButton(
-                    w.name +
-                    "  [" +
-                    GRADES[w.grade] +
-                    "]",
-                    () -> {
-
-                        if(!equipWeapon(index)) {
-
-                            Toast.makeText(
-                                this,
-                                "尚未解锁该武器",
-                                Toast.LENGTH_SHORT
-                            ).show();
-
-                            return;
-                        }
-
-                        showBackpack();
-                    }
-                );
-
-            b.setEnabled(
-                w.unlocked()
-            );
-
-            list.addView(
-                b,
-                new LinearLayout.LayoutParams(
-                    -1, 52
-                )
-            );
+            Button button = createButton(w.name + " [" + GRADES[w.grade] + "]"
+                    + (loadout[slot] == index ? " · 已装备" : ""), () -> {
+                if(equipWeapon(index)) {
+                    dialog.dismiss();
+                    showBackpack();
+                }
+            });
+            list.addView(button, new LinearLayout.LayoutParams(-1, 52));
         }
-
-        new AlertDialog.Builder(this)
-
-            .setTitle(
-                "选择" + SLOT_NAMES[slot]
-            )
-
-            .setView(scroll)
-
-            .setNegativeButton(
-                "关闭",
-                null
-            )
-
-            .show();
+        dialog.show();
     }
 
     // ==============================
@@ -3513,6 +3500,7 @@ public class MainActivity extends Activity {
         }
 
         selectedMode = mode;
+        validateLoadout();
 
         saveGame();
 
